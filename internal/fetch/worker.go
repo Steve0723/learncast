@@ -178,6 +178,8 @@ func (w *Worker) Fetch(ctx context.Context, lesson *store.Lesson) error {
 	}
 
 	w.Log.Printf("[下载] 开始 #%d %q", lesson.ID, lesson.Title)
+	// 只打 scheme://host/path，不打印 query 里的签名，避免日志泄露
+	w.Log.Printf("[下载] 实际请求 %s", redactURL(target))
 
 	resp, err := w.Client.Do(req)
 	if err != nil {
@@ -191,12 +193,15 @@ func (w *Worker) Fetch(ctx context.Context, lesson *store.Lesson) error {
 		offset = 0
 		return fmt.Errorf("断点数据异常，已重置，请重试")
 	}
-	if resp.StatusCode == http.StatusForbidden {
-		return fmt.Errorf("服务器返回 403 Forbidden。直链多半要求登录态或防盗链校验：" +
-			"如果是 OpenList，检查该存储是否开启了「Web 代理」，以及是否开了直链签名")
-	}
-	if resp.StatusCode == http.StatusUnauthorized {
-		return fmt.Errorf("服务器返回 401 Unauthorized。凭证已失效，请到「网盘」页面重新配置")
+	if resp.StatusCode == http.StatusForbidden || resp.StatusCode == http.StatusUnauthorized {
+		// 把响应体前几百字节带出来，OpenList / Nginx / Cloudflare
+		// 的拒绝理由通常就写在这里，比只看状态码有用得多
+		body, _ := io.ReadAll(io.LimitReader(resp.Body, 512))
+		detail := strings.TrimSpace(string(body))
+		if detail == "" {
+			detail = "响应体为空"
+		}
+		return fmt.Errorf("服务器返回 %s。返回内容：%s", resp.Status, detail)
 	}
 	if resp.StatusCode != http.StatusOK && resp.StatusCode != http.StatusPartialContent {
 		return fmt.Errorf("服务器返回 %s", resp.Status)
@@ -298,6 +303,16 @@ func (w *Worker) copyWithProgress(
 
 	w.Store.UpdateDownloadProgress(lessonID, offset+written, total)
 	return written, nil
+}
+
+// redactURL 去掉 query 和 fragment，只留 scheme://host/path。
+// 直链里的 sign/token 属于凭据，不该进日志。
+func redactURL(raw string) string {
+	u, err := url.Parse(raw)
+	if err != nil {
+		return "(无法解析的地址)"
+	}
+	return u.Scheme + "://" + u.Host + u.Path
 }
 
 var mimeExt = map[string]string{
