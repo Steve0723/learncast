@@ -10,7 +10,7 @@ set -euo pipefail
 REPO="Steve0723/video-site"
 BRANCH="main"
 DIR="${INSTALL_DIR:-video-site}"
-PORT="${PORT:-8080}"
+PORT="${PORT:-5245}"
 
 info() { printf '\033[36m%s\033[0m\n' "$*"; }
 warn() { printf '\033[33m%s\033[0m\n' "$*"; }
@@ -33,15 +33,21 @@ fi
 
 mkdir -p data
 
-info "构建镜像并启动（首次会编译 Go 代码、拉取 ffmpeg，需要几分钟）…"
-if [ "$PORT" != "8080" ]; then
-  warn "注意：端口由 docker-compose.yml 控制，当前请求 $PORT，请自行修改 ports 配置"
+# 允许用 PORT 环境变量覆盖对外端口，比如 PORT=9000 bash install.sh
+if [ "$PORT" != "5245" ]; then
+  if sed -i "s|\"5245:8080\"|\"$PORT:8080\"|" docker-compose.yml 2>/dev/null; then
+    info "对外端口已改为 $PORT"
+  else
+    warn "自动改端口失败，请手动编辑 docker-compose.yml 的 ports"
+  fi
 fi
+
+info "构建镜像并启动（首次会编译 Go 代码、拉取 ffmpeg，需要几分钟）…"
 docker compose up -d --build
 
 info "部署完成"
 echo
-echo "  访问地址   http://localhost:8080"
+echo "  访问地址   http://localhost:$PORT"
 echo "  初始账号   admin@local / admin123   （登录后请立刻改密码）"
 echo "  数据目录   $(pwd)/data"
 echo

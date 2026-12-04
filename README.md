@@ -24,7 +24,7 @@ cd video-site
 docker compose up -d
 ```
 
-打开 http://localhost:8080 即可。
+打开 http://localhost:5245 即可。
 
 **Docker 常用命令**
 
@@ -36,11 +36,11 @@ docker compose up -d --build  # 更新代码后重新构建
 
 所有数据（数据库、视频、封面）都在 `./data`，删容器不会丢。备份就拷贝这个目录。
 
-**改端口**：编辑 `docker-compose.yml` 里的 `ports`，左边是宿主机端口：
+**改端口**：编辑 `docker-compose.yml` 里的 `ports`，冒号左边是宿主机端口，右边是容器内的，改左边就行：
 
 ```yaml
 ports:
-  - "9000:8080"   # 访问 http://localhost:9000
+  - "5245:8080"   # 访问 http://localhost:5245
 ```
 
 ### 方式二：直接跑二进制（不用 Docker）
@@ -76,7 +76,7 @@ scp video-site user@your-server:/opt/video-site/
 **3. 先手动跑一次，确认能起来**
 
 ```bash
-./video-site -addr :8080 -data ./data
+./video-site -addr :5245 -data ./data
 ```
 
 看到「教程站已启动」和 FFmpeg 路径就说明正常，Ctrl+C 停掉。
@@ -242,19 +242,19 @@ https://alist.example.com/d/课程/第01讲.mp4?sign=xxx
 ip -4 addr show | grep inet     # 找到内网地址，例如 192.168.1.20
 ```
 
-然后访问 `http://192.168.1.20:8080`。
+然后访问 `http://192.168.1.20:5245`。
 
 如果打不开，是防火墙拦了：
 
 ```bash
 # ufw（Debian / Ubuntu）
-sudo ufw allow 8080/tcp
+sudo ufw allow 5245/tcp
 
 # firewalld（CentOS / RHEL）
-sudo firewall-cmd --add-port=8080/tcp --permanent && sudo firewall-cmd --reload
+sudo firewall-cmd --add-port=5245/tcp --permanent && sudo firewall-cmd --reload
 ```
 
-**要给公网访问**，别直接把 8080 暴露出去。用 Nginx 反代 + HTTPS：
+**要给公网访问**，别直接把 5245 暴露出去。用 Nginx 反代 + HTTPS：
 
 ```nginx
 server {
@@ -267,7 +267,7 @@ server {
     client_max_body_size 0;   # 视频上传不限大小
 
     location / {
-        proxy_pass http://127.0.0.1:8080;
+        proxy_pass http://127.0.0.1:5245;
         proxy_set_header Host $host;
         proxy_set_header X-Real-IP $remote_addr;
         proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
@@ -285,7 +285,7 @@ server {
 ## 命令参数
 
 ```bash
-./video-site -addr :8080          # 监听地址，改成 127.0.0.1:8080 则只允许本机访问
+./video-site -addr :5245          # 监听地址，改成 127.0.0.1:5245 则只允许本机访问
 ./video-site -data /var/lib/video-site   # 数据目录（数据库和视频存放位置）
 ```
 

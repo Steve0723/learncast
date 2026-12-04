@@ -10,7 +10,7 @@ Type=simple
 User=video
 Group=video
 WorkingDirectory=/opt/video-site
-ExecStart=/opt/video-site/video-site -addr :8080 -data /opt/video-site/data
+ExecStart=/opt/video-site/video-site -addr :5245 -data /opt/video-site/data
 Restart=always
 RestartSec=5
 
