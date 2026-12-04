@@ -94,23 +94,24 @@ func (w *Worker) step(ctx context.Context) (bool, error) {
 	return true, nil
 }
 
-// resolveTarget 决定这次要下载的真实地址。
+// resolveTarget 决定这次要下载的真实地址，以及拉取它需要的请求头。
 //
 // 网盘来源的任务不存直链，只存"哪个网盘的哪个文件"，
 // 下载前现换一次 —— 网盘直链通常几小时就过期，存下来没意义。
-func (w *Worker) resolveTarget(ctx context.Context, lesson *store.Lesson) (string, error) {
+// 顺便把该网盘要求的认证头取出来，否则裸请求容易吃 403。
+func (w *Worker) resolveTarget(ctx context.Context, lesson *store.Lesson) (string, map[string]string, error) {
 	if lesson.SourceProvider == "" || lesson.SourceFileID == "" {
-		return strings.TrimSpace(lesson.RemoteURL), nil
+		return strings.TrimSpace(lesson.RemoteURL), nil, nil
 	}
 
 	cookie, err := w.Store.PanCookie(lesson.SourceProvider)
 	if err != nil {
-		return "", fmt.Errorf("网盘 Cookie 不存在，请到「网盘」页面重新设置")
+		return "", nil, fmt.Errorf("网盘 Cookie 不存在，请到「网盘」页面重新设置")
 	}
 
 	provider, err := pan.New(lesson.SourceProvider, cookie)
 	if err != nil {
-		return "", err
+		return "", nil, err
 	}
 
 	entry := pan.Entry{
@@ -118,14 +119,26 @@ func (w *Worker) resolveTarget(ctx context.Context, lesson *store.Lesson) (strin
 		Name:     lesson.Title,
 		PickCode: lesson.SourcePickCode,
 	}
+
 	w.Log.Printf("[下载] 向 %s 换取直链 #%d %q", provider.Label(), lesson.ID, lesson.Title)
-	return provider.Resolve(ctx, entry)
+
+	target, err := provider.Resolve(ctx, entry)
+	if err != nil {
+		return "", nil, err
+	}
+
+	headers, herr := provider.DownloadHeaders(ctx)
+	if herr != nil {
+		w.Log.Printf("[下载] 获取请求头失败 #%d: %v（继续尝试裸请求）", lesson.ID, herr)
+		headers = nil
+	}
+	return target, headers, nil
 }
 
 // Fetch 把远端文件流式拉到本地。先写到 .part 临时文件，
 // 完整下完才改名，这样中途失败不会留下一个"看起来完整"的坏文件。
 func (w *Worker) Fetch(ctx context.Context, lesson *store.Lesson) error {
-	target, err := w.resolveTarget(ctx, lesson)
+	target, extraHeaders, err := w.resolveTarget(ctx, lesson)
 	if err != nil {
 		return err
 	}
@@ -156,6 +169,10 @@ func (w *Worker) Fetch(ctx context.Context, lesson *store.Lesson) error {
 	// 部分网盘和 alist 对 UA 有要求，给一个常见的浏览器 UA
 	req.Header.Set("User-Agent", "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0 Safari/537.36")
 	req.Header.Set("Accept", "*/*")
+	// 网盘要求的认证头 / Referer，缺了会被 403
+	for k, v := range extraHeaders {
+		req.Header.Set(k, v)
+	}
 	if offset > 0 {
 		req.Header.Set("Range", fmt.Sprintf("bytes=%d-", offset))
 	}
@@ -173,6 +190,13 @@ func (w *Worker) Fetch(ctx context.Context, lesson *store.Lesson) error {
 		os.Remove(partPath)
 		offset = 0
 		return fmt.Errorf("断点数据异常，已重置，请重试")
+	}
+	if resp.StatusCode == http.StatusForbidden {
+		return fmt.Errorf("服务器返回 403 Forbidden。直链多半要求登录态或防盗链校验：" +
+			"如果是 OpenList，检查该存储是否开启了「Web 代理」，以及是否开了直链签名")
+	}
+	if resp.StatusCode == http.StatusUnauthorized {
+		return fmt.Errorf("服务器返回 401 Unauthorized。凭证已失效，请到「网盘」页面重新配置")
 	}
 	if resp.StatusCode != http.StatusOK && resp.StatusCode != http.StatusPartialContent {
 		return fmt.Errorf("服务器返回 %s", resp.Status)

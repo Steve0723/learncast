@@ -54,6 +54,14 @@ func (y *Y115) Test(ctx context.Context) error {
 	return err
 }
 
+// DownloadHeaders 115 的 CDN 同样要求 Cookie 和 Referer。
+func (y *Y115) DownloadHeaders(ctx context.Context) (map[string]string, error) {
+	return map[string]string{
+		"Cookie":  y.Cookie,
+		"Referer": "https://115.com/",
+	}, nil
+}
+
 // List 接收 cid 链（形如 0/cid1/cid2），115 接口只认最后一段的 cid。
 func (y *Y115) List(ctx context.Context, pathChain string) ([]Entry, error) {
 	chain := strings.Trim(pathChain, "/")

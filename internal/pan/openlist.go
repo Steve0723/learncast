@@ -128,6 +128,18 @@ func (o *OpenList) Test(ctx context.Context) error {
 	return o.login(ctx)
 }
 
+// DownloadHeaders 带上 token 和 Referer。
+// OpenList 的 /d/ 直链在开启鉴权或反代校验时，裸请求会被 403。
+func (o *OpenList) DownloadHeaders(ctx context.Context) (map[string]string, error) {
+	if err := o.login(ctx); err != nil {
+		return nil, err
+	}
+	return map[string]string{
+		"Authorization": o.token,
+		"Referer":       o.BaseURL + "/",
+	}, nil
+}
+
 // List 接收绝对路径（形如 /教程/第1章）。
 //
 // 这里必须保证路径以 / 开头：OpenList 会把不带前导斜杠的路径当成

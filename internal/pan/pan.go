@@ -25,17 +25,20 @@ type Entry struct {
 
 // Provider 是各家网盘的最小适配接口。
 //
-// 只抽象三件事：列目录、把文件换成直链、验证凭证是否还有效。
-// 新增一家网盘只要实现这三个方法。
+// 只抽象四件事：列目录、把文件换成直链、验证凭证、给出下载时需要的请求头。
+// 新增一家网盘只要实现这四个方法。
 type Provider interface {
 	Key() string
 	Label() string
-	// List 列出目录内容，dirID 为空表示根目录
-	List(ctx context.Context, dirID string) ([]Entry, error)
+	// List 列出目录内容，pathChain 为空表示根目录
+	List(ctx context.Context, pathChain string) ([]Entry, error)
 	// Resolve 把条目换成可直接下载的直链
 	Resolve(ctx context.Context, e Entry) (string, error)
-	// Test 验证 Cookie 是否可用
+	// Test 验证凭证是否可用
 	Test(ctx context.Context) error
+	// DownloadHeaders 返回拉取直链时需要附加的请求头。
+	// 有些服务的直链要求带登录态或 Referer，裸请求会被 403。
+	DownloadHeaders(ctx context.Context) (map[string]string, error)
 }
 
 var (

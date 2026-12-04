@@ -91,6 +91,15 @@ func (q *Quark) Test(ctx context.Context) error {
 	return err
 }
 
+// DownloadHeaders 夸克的 CDN 直链会校验 Cookie 和 Referer，
+// 只带 UA 的话经常直接 403。
+func (q *Quark) DownloadHeaders(ctx context.Context) (map[string]string, error) {
+	return map[string]string{
+		"Cookie":  q.Cookie,
+		"Referer": "https://pan.quark.cn/",
+	}, nil
+}
+
 // List 接收的是 fid 链（形如 0/fid1/fid2），夸克接口只认最后一段的 fid。
 func (q *Quark) List(ctx context.Context, pathChain string) ([]Entry, error) {
 	chain := strings.Trim(pathChain, "/")
