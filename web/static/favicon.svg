@@ -1,0 +1,11 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32" role="img" aria-label="LearnCast">
+  <defs>
+    <linearGradient id="lc" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#6b66e8"/>
+      <stop offset="1" stop-color="#423cc4"/>
+    </linearGradient>
+  </defs>
+  <rect width="32" height="32" rx="7.5" fill="url(#lc)"/>
+  <path d="M11.4 10.7v10.6a1.1 1.1 0 0 0 1.68.94l8.3-5.3a1.1 1.1 0 0 0 0-1.88l-8.3-5.3a1.1 1.1 0 0 0-1.68.94z" fill="#fff"/>
+  <rect x="8.5" y="24" width="15" height="2.2" rx="1.1" fill="#fff" opacity=".55"/>
+</svg>

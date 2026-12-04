@@ -62,6 +62,10 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("POST /login", s.handleLogin)
 	mux.HandleFunc("POST /logout", s.handleLogout)
 	mux.Handle("GET /static/", http.StripPrefix("/static/", http.FileServer(http.FS(s.Static))))
+	// 浏览器会无条件请求 /favicon.ico，重定向到 SVG 版，避免日志里刷 404
+	mux.HandleFunc("GET /favicon.ico", func(w http.ResponseWriter, r *http.Request) {
+		http.Redirect(w, r, "/static/favicon.svg", http.StatusMovedPermanently)
+	})
 
 	// 需要登录
 	mux.HandleFunc("GET /{$}", s.requireAuth(s.handleHome))
