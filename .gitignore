@@ -26,3 +26,14 @@ c.txt
 .DS_Store
 .gh_token
 .git-credentials-temp
+
+# 本地演示 / 冒烟测试用的数据目录（含 SQLite 与视频）
+.devdata/
+
+# 本地临时构建产物、进程日志
+.tmp-lc.exe
+.tmp-server.log
+.tmp-server.err.log
+
+# 编辑器 / 助手缓存
+.codebuddy/
