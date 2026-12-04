@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # 一键下载并部署教程站
 #
-#   curl -fsSL https://raw.githubusercontent.com/YOUR_GITHUB_USER/video-site/main/install.sh | bash
+#   curl -fsSL https://raw.githubusercontent.com/Steve0723/video-site/main/install.sh | bash
 #
 # 自定义安装目录：INSTALL_DIR=/opt/video-site bash install.sh
 
