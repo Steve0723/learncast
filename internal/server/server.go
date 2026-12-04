@@ -284,6 +284,8 @@ var funcMap = template.FuncMap{
 		return p
 	},
 	"add": func(a, b int) int { return a + b },
+	// 模板里判断文件是不是视频，非视频在网盘列表里灰显且不可勾选
+	"isVideo": isVideoName,
 	"timeAgo": func(ts int64) string {
 		if ts <= 0 {
 			return ""

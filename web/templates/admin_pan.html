@@ -129,7 +129,7 @@
               </svg>
               <span class="pan-name">{{.Name}}</span>
             </a>
-            {{else}}
+            {{else if isVideo .Name}}
             <label class="pan-item">
               <input type="checkbox" name="file" value="{{.ID}}|{{.PickCode}}|{{.Name}}" class="pan-check">
               <svg class="pan-icon file" width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round">
@@ -139,6 +139,17 @@
               <span class="pan-name">{{.Name}}</span>
               <span class="pan-size">{{fmtSize .Size}}</span>
             </label>
+            {{else}}
+            <div class="pan-item pan-skip" title="不是视频文件，导入时会自动忽略">
+              <span class="pan-check-placeholder"></span>
+              <svg class="pan-icon" width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round">
+                <path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8z"/>
+                <path d="M14 3v5h5"/>
+              </svg>
+              <span class="pan-name">{{.Name}}</span>
+              <span class="pan-size">{{fmtSize .Size}}</span>
+              <span class="pan-tag">非视频</span>
+            </div>
             {{end}}
           {{end}}
         {{else}}

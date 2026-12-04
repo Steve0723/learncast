@@ -724,6 +724,30 @@ h3 { font-size: 15px; }
 
 .pan-up { color: var(--text-dim); font-size: 13.5px; }
 
+/* 非视频文件：灰显、不可选，提示会被自动忽略 */
+.pan-skip {
+  opacity: .45;
+  cursor: default;
+}
+
+.pan-skip:hover { background: transparent; }
+
+.pan-check-placeholder {
+  width: 16px;
+  height: 16px;
+  flex: none;
+}
+
+.pan-tag {
+  flex: none;
+  padding: 1px 6px;
+  border-radius: 4px;
+  background: var(--panel-soft);
+  color: var(--text-faint);
+  font-size: 11px;
+  border: 1px solid var(--border);
+}
+
 /* ---------- 观看历史 ---------- */
 .history-item {
   display: flex;

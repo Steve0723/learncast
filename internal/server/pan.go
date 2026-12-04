@@ -274,10 +274,20 @@ func (s *Server) handlePanRecursiveImport(w http.ResponseWriter, r *http.Request
 
 const maxRecursiveFiles = 300
 
+// videoExtSet 是「算作视频」的扩展名白名单。
+// 递归导入只收这些，其余（字幕、封面、说明文档、种子）一律忽略。
 var videoExtSet = map[string]bool{
+	// 常见容器
 	".mp4": true, ".m4v": true, ".mkv": true, ".mov": true,
 	".avi": true, ".webm": true, ".flv": true, ".wmv": true,
-	".ts": true, ".mpg": true, ".mpeg": true, ".m2ts": true,
+	".mpg": true, ".mpeg": true, ".m2v": true,
+	// 分片与广播格式
+	".ts": true, ".m2ts": true, ".mts": true,
+	// 老教程里很常见的 RealMedia
+	".rmvb": true, ".rm": true,
+	// 手机、DVD、其他
+	".3gp": true, ".3g2": true, ".vob": true, ".ogv": true,
+	".f4v": true, ".asf": true, ".divx": true,
 }
 
 func isVideoName(name string) bool {
