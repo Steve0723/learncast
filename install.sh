@@ -1,15 +1,15 @@
 #!/usr/bin/env bash
-# 一键下载并部署教程站
+# 一键下载并部署 LearnCast
 #
-#   curl -fsSL https://raw.githubusercontent.com/Steve0723/video-site/main/install.sh | bash
+#   curl -fsSL https://raw.githubusercontent.com/Steve0723/learncast/main/install.sh | bash
 #
-# 自定义安装目录：INSTALL_DIR=/opt/video-site bash install.sh
+# 自定义安装目录：INSTALL_DIR=/opt/learncast bash install.sh
 
 set -euo pipefail
 
-REPO="Steve0723/video-site"
+REPO="Steve0723/learncast"
 BRANCH="main"
-DIR="${INSTALL_DIR:-video-site}"
+DIR="${INSTALL_DIR:-learncast}"
 PORT="${PORT:-5245}"
 
 info() { printf '\033[36m%s\033[0m\n' "$*"; }

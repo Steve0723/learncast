@@ -5,7 +5,7 @@ import (
 	"os"
 	"path/filepath"
 
-	"videosite/internal/store"
+	"github.com/Steve0723/learncast/internal/store"
 )
 
 // handleStream 是整个站点最关键的一个接口。

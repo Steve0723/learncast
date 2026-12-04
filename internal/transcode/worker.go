@@ -11,8 +11,8 @@ import (
 	"strings"
 	"time"
 
-	"videosite/internal/media"
-	"videosite/internal/store"
+	"github.com/Steve0723/learncast/internal/media"
+	"github.com/Steve0723/learncast/internal/store"
 )
 
 // Worker 轮询数据库里的待转码任务。

@@ -8,7 +8,7 @@ import (
 	"regexp"
 	"strings"
 
-	"videosite/internal/store"
+	"github.com/Steve0723/learncast/internal/store"
 )
 
 type lessonView struct {

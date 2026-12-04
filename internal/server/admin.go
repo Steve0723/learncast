@@ -11,7 +11,7 @@ import (
 	"strconv"
 	"strings"
 
-	"videosite/internal/store"
+	"github.com/Steve0723/learncast/internal/store"
 )
 
 const maxUploadBytes = 20 << 30 // 单个视频上限 20GB

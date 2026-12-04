@@ -1,16 +1,16 @@
 [Unit]
-Description=视频教程站
-Documentation=https://github.com/Steve0723/video-site
+Description=LearnCast 视频教程站
+Documentation=https://github.com/Steve0723/learncast
 After=network.target
 
 [Service]
 Type=simple
 # 建议单独建一个低权限账号跑，不要用 root
-#   sudo useradd -r -s /usr/sbin/nologin video
-User=video
-Group=video
-WorkingDirectory=/opt/video-site
-ExecStart=/opt/video-site/video-site -addr :5245 -data /opt/video-site/data
+#   sudo useradd -r -s /usr/sbin/nologin learncast
+User=learncast
+Group=learncast
+WorkingDirectory=/opt/learncast
+ExecStart=/opt/learncast/learncast -addr :5245 -data /opt/learncast/data
 Restart=always
 RestartSec=5
 
@@ -23,7 +23,7 @@ NoNewPrivileges=true
 PrivateTmp=true
 ProtectSystem=full
 ProtectHome=true
-ReadWritePaths=/opt/video-site/data
+ReadWritePaths=/opt/learncast/data
 
 [Install]
 WantedBy=multi-user.target

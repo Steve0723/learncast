@@ -13,8 +13,8 @@ import (
 	"strings"
 	"time"
 
-	"videosite/internal/pan"
-	"videosite/internal/store"
+	"github.com/Steve0723/learncast/internal/pan"
+	"github.com/Steve0723/learncast/internal/store"
 )
 
 // Worker 从网盘 / 直链把视频拉到本地。

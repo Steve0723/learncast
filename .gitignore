@@ -1,6 +1,11 @@
 # 编译产物
+learncast
+learncast.exe
+learncast.exe~
+learncast-linux
+
+# 旧名字的产物，避免误提交
 video-site.exe
-video-site.exe~
 video-site
 video-site-linux
 

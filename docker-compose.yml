@@ -1,8 +1,8 @@
 services:
-  video-site:
+  learncast:
     build: .
-    image: video-site:latest
-    container_name: video-site
+    image: learncast:latest
+    container_name: learncast
     restart: unless-stopped
     ports:
       # 左边是宿主机端口，右边是容器内端口。

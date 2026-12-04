@@ -6,7 +6,7 @@ import (
 	"strings"
 	"time"
 
-	"videosite/internal/store"
+	"github.com/Steve0723/learncast/internal/store"
 )
 
 const sessionTTL = 7 * 24 * time.Hour

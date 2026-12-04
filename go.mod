@@ -1,4 +1,4 @@
-module videosite
+module github.com/Steve0723/learncast
 
 go 1.27.4
 

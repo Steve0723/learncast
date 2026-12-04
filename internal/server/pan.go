@@ -7,7 +7,7 @@ import (
 	"strings"
 	"time"
 
-	"videosite/internal/pan"
+	"github.com/Steve0723/learncast/internal/pan"
 )
 
 // handlePanPage 渲染网盘浏览页。

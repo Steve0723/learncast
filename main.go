@@ -13,11 +13,11 @@ import (
 	"syscall"
 	"time"
 
-	"videosite/internal/fetch"
-	"videosite/internal/media"
-	"videosite/internal/server"
-	"videosite/internal/store"
-	"videosite/internal/transcode"
+	"github.com/Steve0723/learncast/internal/fetch"
+	"github.com/Steve0723/learncast/internal/media"
+	"github.com/Steve0723/learncast/internal/server"
+	"github.com/Steve0723/learncast/internal/store"
+	"github.com/Steve0723/learncast/internal/transcode"
 )
 
 //go:embed all:web
@@ -89,7 +89,7 @@ func main() {
 	}
 
 	go func() {
-		logger.Printf("教程站已启动 → http://localhost%s", *addr)
+		logger.Printf("LearnCast 已启动 → http://localhost%s", *addr)
 		if err := httpServer.ListenAndServe(); err != nil && !errors.Is(err, http.ErrServerClosed) {
 			logger.Fatalf("服务启动失败: %v", err)
 		}

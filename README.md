@@ -1,8 +1,10 @@
-# 教程站
+# LearnCast
 
-本地视频教程的在线观看站点。上传视频 → 自动转码 → 浏览器在线播放，支持进度记忆、倍速、断点续播。
+把本地或网盘里的视频，变成一个能在线观看的课程站。
 
-Go + SQLite 单文件部署，不需要数据库服务、不需要对象存储、不依赖 Node 环境。
+上传视频 → 自动转码 → 浏览器播放，支持进度记忆、倍速、断点续播、观看历史。视频存在自己服务器上，不依赖任何第三方服务。
+
+Go + SQLite 单二进制，不需要数据库服务、不需要对象存储、不依赖 Node 环境。也可以 Docker 一条命令部署。
 
 ## 快速开始
 
@@ -11,7 +13,7 @@ Go + SQLite 单文件部署，不需要数据库服务、不需要对象存储�
 一条命令搞定下载和启动：
 
 ```bash
-curl -fsSL https://raw.githubusercontent.com/Steve0723/video-site/main/install.sh | bash
+curl -fsSL https://raw.githubusercontent.com/Steve0723/learncast/main/install.sh | bash
 ```
 
 脚本会自动下载项目、构建镜像、启动服务。首次运行需要几分钟（编译 Go 代码 + 拉取 ffmpeg），之后启动是秒级的。
@@ -19,8 +21,8 @@ curl -fsSL https://raw.githubusercontent.com/Steve0723/video-site/main/install.s
 不想用脚本的话，手动三步也一样：
 
 ```bash
-git clone https://github.com/Steve0723/video-site.git
-cd video-site
+git clone https://github.com/Steve0723/learncast.git
+cd learncast
 docker compose up -d
 ```
 
@@ -60,42 +62,42 @@ sudo dnf install -y ffmpeg git
 **2. 拉代码并编译**
 
 ```bash
-sudo mkdir -p /opt/video-site && sudo chown $USER /opt/video-site
-git clone https://github.com/Steve0723/video-site.git /opt/video-site
-cd /opt/video-site
-go build -trimpath -ldflags="-s -w" -o video-site .
+sudo mkdir -p /opt/learncast && sudo chown $USER /opt/learncast
+git clone https://github.com/Steve0723/learncast.git /opt/learncast
+cd /opt/learncast
+go build -trimpath -ldflags="-s -w" -o learncast .
 ```
 
 没有 Go 环境的话，可以在别的机器上交叉编译好再传上去：
 
 ```bash
-CGO_ENABLED=0 GOOS=linux GOARCH=amd64 go build -trimpath -ldflags="-s -w" -o video-site .
-scp video-site user@your-server:/opt/video-site/
+CGO_ENABLED=0 GOOS=linux GOARCH=amd64 go build -trimpath -ldflags="-s -w" -o learncast .
+scp learncast user@your-server:/opt/learncast/
 ```
 
 **3. 先手动跑一次，确认能起来**
 
 ```bash
-./video-site -addr :5245 -data ./data
+./learncast -addr :5245 -data ./data
 ```
 
-看到「教程站已启动」和 FFmpeg 路径就说明正常，Ctrl+C 停掉。
+看到「LearnCast 已启动」和 FFmpeg 路径就说明正常，Ctrl+C 停掉。
 
 **4. 交给 systemd 常驻**
 
 ```bash
-sudo useradd -r -s /usr/sbin/nologin video
-sudo chown -R video:video /opt/video-site
+sudo useradd -r -s /usr/sbin/nologin learncast
+sudo chown -R learncast:learncast /opt/learncast
 
-sudo cp deploy/video-site.service /etc/systemd/system/
+sudo cp deploy/learncast.service /etc/systemd/system/
 sudo systemctl daemon-reload
-sudo systemctl enable --now video-site
-sudo systemctl status video-site
+sudo systemctl enable --now learncast
+sudo systemctl status learncast
 ```
 
-改端口或数据目录，编辑 `/etc/systemd/system/video-site.service` 里的 `ExecStart`，然后 `sudo systemctl restart video-site`。
+改端口或数据目录，编辑 `/etc/systemd/system/learncast.service` 里的 `ExecStart`，然后 `sudo systemctl restart learncast`。
 
-日志：`journalctl -u video-site -f`
+日志：`journalctl -u learncast -f`
 
 **关于转码占满 CPU**：视频转码会吃满所有核心。如果这台机器还跑着别的服务，把 service 文件里 `CPUQuota=200%` 的注释去掉，限制成 2 核。
 
@@ -285,8 +287,8 @@ server {
 ## 命令参数
 
 ```bash
-./video-site -addr :5245          # 监听地址，改成 127.0.0.1:5245 则只允许本机访问
-./video-site -data /var/lib/video-site   # 数据目录（数据库和视频存放位置）
+./learncast -addr :5245          # 监听地址，改成 127.0.0.1:5245 则只允许本机访问
+./learncast -data /var/lib/learncast   # 数据目录（数据库和视频存放位置）
 ```
 
 Docker 部署时这两个参数已经写在 `docker-compose.yml` 和 `Dockerfile` 的 `CMD` 里了，一般不用改。
@@ -294,12 +296,12 @@ Docker 部署时这两个参数已经写在 `docker-compose.yml` 和 `Dockerfile
 ## 目录结构
 
 ```
-video-site/
+learncast/
 ├── Dockerfile            多阶段构建：Go 编译 + ffmpeg 运行环境
 ├── docker-compose.yml    一条命令启动
 ├── install.sh            一键下载并部署脚本
 ├── deploy/
-│   └── video-site.service   systemd 服务配置（不用 Docker 时用）
+│   └── learncast.service   systemd 服务配置（不用 Docker 时用）
 ├── data/                 数据目录（Docker 下挂载到这里）
 │   ├── app.db            SQLite 数据库
 │   ├── videos/           转码后的 MP4
@@ -319,7 +321,7 @@ video-site/
 ## 修改后重新编译
 
 ```bash
-go build -trimpath -ldflags="-s -w" -o video-site .
+go build -trimpath -ldflags="-s -w" -o learncast .
 ```
 
 页面模板和静态资源是**编译时打进二进制**的，改了 `web/` 下的文件必须重新 build 才生效。
@@ -336,7 +338,7 @@ go build -trimpath -ldflags="-s -w" -o video-site .
 本项目用 `http.ServeContent` 处理视频流，原生支持 HTTP Range（206 Partial Content），并强制 `-movflags +faststart` 把索引放到文件头部。这两点都保证拖动秒响应。如果你在前面套了 Nginx，注意别对视频开启 gzip。
 
 **端口被占用**
-换一个：`./video-site -addr :9000`，或改 `docker-compose.yml` 的 ports
+换一个：`./learncast -addr :9000`，或改 `docker-compose.yml` 的 ports
 
 ## 技术说明
 

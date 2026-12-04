@@ -7,7 +7,7 @@ import (
 	"path/filepath"
 	"strings"
 
-	"videosite/internal/store"
+	"github.com/Steve0723/learncast/internal/store"
 )
 
 // handleDownload 让登录用户把视频存到本地。

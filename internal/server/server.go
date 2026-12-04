@@ -13,7 +13,7 @@ import (
 	"strings"
 	"time"
 
-	"videosite/internal/store"
+	"github.com/Steve0723/learncast/internal/store"
 )
 
 type Server struct {

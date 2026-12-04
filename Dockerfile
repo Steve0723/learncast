@@ -10,7 +10,7 @@ RUN go mod download
 COPY . .
 
 # modernc.org/sqlite 是纯 Go 实现，不需要 CGO，编译出的是静态二进制
-RUN CGO_ENABLED=0 GOOS=linux go build -trimpath -ldflags="-s -w" -o /out/video-site .
+RUN CGO_ENABLED=0 GOOS=linux go build -trimpath -ldflags="-s -w" -o /out/learncast .
 
 # ---- 运行阶段 ----
 FROM alpine:3.21
@@ -20,12 +20,12 @@ RUN apk add --no-cache ffmpeg ca-certificates tzdata
 
 WORKDIR /app
 
-COPY --from=builder /out/video-site .
+COPY --from=builder /out/learncast .
 
 # 页面模板和静态资源已经 embed 进二进制，运行镜像里不需要 web 目录
 ENV TZ=Asia/Shanghai
 EXPOSE 8080
 VOLUME ["/app/data"]
 
-ENTRYPOINT ["/app/video-site"]
+ENTRYPOINT ["/app/learncast"]
 CMD ["-addr", ":8080", "-data", "/app/data"]
