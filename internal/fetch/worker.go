@@ -45,6 +45,23 @@ func New(st *store.Store, videoDir string, logger *log.Logger) *Worker {
 				IdleConnTimeout:       90 * time.Second,
 				MaxIdleConnsPerHost:   4,
 			},
+			// OpenList 用 302 重定向模式时，/d/ 会跳到网盘 CDN。
+			// Go 默认在跨域重定向时剥掉 Authorization 和 Cookie，
+			// 结果 CDN 收到一个裸请求直接 403。这里手动补回去。
+			CheckRedirect: func(req *http.Request, via []*http.Request) error {
+				if len(via) >= 10 {
+					return errors.New("重定向次数过多")
+				}
+				if len(via) == 0 {
+					return nil
+				}
+				for _, key := range []string{"Authorization", "Cookie", "Referer"} {
+					if v := via[0].Header.Get(key); v != "" {
+						req.Header.Set(key, v)
+					}
+				}
+				return nil
+			},
 		},
 	}
 }
