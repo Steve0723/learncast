@@ -662,6 +662,12 @@ body:has(.lesson-check:checked) .batch-bar {
   font-size: 12.5px;
   color: var(--text-faint);
   transition: color .15s ease;
+  /* 文案长了就省略，不能把右边的操作按钮挤到第二行 */
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 .batch-hint.is-on { color: var(--brand); font-weight: 500; }
@@ -670,14 +676,15 @@ body:has(.lesson-check:checked) .batch-bar {
   margin-left: auto;
   display: flex;
   gap: 8px;
-  flex-wrap: wrap;
+  flex: none;
+  flex-wrap: nowrap;
 }
 
 .btn-group { display: flex; gap: 6px; }
 
 /* 批量换阶段：下拉 + 移动按钮 */
-.batch-move { display: flex; align-items: center; gap: 6px; }
-.batch-move .select { height: 30px; font-size: 13px; max-width: 168px; }
+.batch-move { display: flex; align-items: center; gap: 6px; flex: none; }
+.batch-move .select { width: 128px; max-width: 128px; height: 30px; font-size: 12.5px; padding: 0 6px; }
 
 /* 选中行 */
 .table tbody tr.is-selected { background: color-mix(in srgb, var(--brand) 6%, transparent); }

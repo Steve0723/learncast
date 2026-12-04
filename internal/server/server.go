@@ -3,9 +3,12 @@ package server
 import (
 	"bytes"
 	"context"
+	"crypto/sha256"
 	"embed"
+	"encoding/hex"
 	"encoding/json"
 	"html/template"
+	"io"
 	"io/fs"
 	"log"
 	"net/http"
@@ -25,6 +28,9 @@ type Server struct {
 	Static    fs.FS
 	Log       *log.Logger
 	Version   string
+	// AssetVersion 是静态资源的指纹，拼在 css/js 的 URL 上，
+	// 改了前端文件浏览器就会重新拉，不会继续用缓存里的旧脚本。
+	AssetVersion string
 	// 用于中断正在进行的下载，暂停功能需要
 	Fetcher *fetch.Worker
 }
@@ -47,14 +53,35 @@ func New(st *store.Store, rootFS embed.FS, videoDir, posterDir string, logger *l
 		return nil, err
 	}
 	return &Server{
-		Store:     st,
-		VideoDir:  videoDir,
-		PosterDir: posterDir,
-		Tmpl:      tmpl,
-		Static:    staticFS,
-		Log:       logger,
-		Version:   "1.0",
+		Store:        st,
+		VideoDir:     videoDir,
+		PosterDir:    posterDir,
+		Tmpl:         tmpl,
+		Static:       staticFS,
+		Log:          logger,
+		Version:      "1.0",
+		AssetVersion: assetFingerprint(staticFS),
 	}, nil
+}
+
+// assetFingerprint 把 web/static 下所有文件的内容算成一个短指纹，
+// 用作 css / js 的版本号：前端一改，URL 就变，浏览器缓存自然失效。
+func assetFingerprint(staticFS fs.FS) string {
+	h := sha256.New()
+	_ = fs.WalkDir(staticFS, ".", func(path string, d fs.DirEntry, err error) error {
+		if err != nil || d.IsDir() {
+			return nil
+		}
+		f, err := staticFS.Open(path)
+		if err != nil {
+			return nil
+		}
+		defer f.Close()
+		io.WriteString(h, path)
+		io.Copy(h, f)
+		return nil
+	})
+	return hex.EncodeToString(h.Sum(nil))[:10]
 }
 
 func (s *Server) Handler() http.Handler {
@@ -64,7 +91,13 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("GET /login", s.handleLoginPage)
 	mux.HandleFunc("POST /login", s.handleLogin)
 	mux.HandleFunc("POST /logout", s.handleLogout)
-	mux.Handle("GET /static/", http.StripPrefix("/static/", http.FileServer(http.FS(s.Static))))
+	staticFiles := http.StripPrefix("/static/", http.FileServer(http.FS(s.Static)))
+	mux.Handle("GET /static/", http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		// URL 上带着内容指纹，正常情况下不会命中旧缓存；
+		// 仍然要求浏览器回源校验，避免换版本后还拿着上一次的 app.js。
+		w.Header().Set("Cache-Control", "no-cache")
+		staticFiles.ServeHTTP(w, r)
+	}))
 	// 浏览器会无条件请求 /favicon.ico，重定向到 SVG 版，避免日志里刷 404
 	mux.HandleFunc("GET /favicon.ico", func(w http.ResponseWriter, r *http.Request) {
 		http.Redirect(w, r, "/static/favicon.svg", http.StatusMovedPermanently)
@@ -188,6 +221,7 @@ func (s *Server) render(w http.ResponseWriter, r *http.Request, name string, dat
 		data = map[string]any{}
 	}
 	data["CurrentUser"] = userFrom(r)
+	data["Asset"] = s.AssetVersion
 	if _, ok := data["Path"]; !ok {
 		data["Path"] = r.URL.Path
 	}
