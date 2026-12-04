@@ -68,33 +68,48 @@
       <div class="sidebar-meta">{{.TotalCount}} 节 · 已完成 {{.DoneCount}} 节</div>
     </div>
     <div class="sidebar-list">
-      {{range $i, $l := .Lessons}}
-      <div class="chapter{{if $l.Active}} active{{end}}{{if ne $l.Status "ready"}} locked{{end}}">
-        <a class="chapter-link" href="/watch/{{$l.ID}}">
-          <div class="chapter-num">{{add $i 1}}</div>
-          <div class="chapter-main">
-            <div class="chapter-title">{{$l.Title}}</div>
-            <div class="chapter-info">
-              {{if $l.Completed}}<span class="chip-done"></span>{{end}}
-              {{if eq $l.Status "ready"}}
-                <span>{{fmtDuration $l.Duration}}</span>
-              {{else}}
-                <span>{{statusText $l.Status}}</span>
+      {{range .Groups}}
+      {{if .Title}}
+      <details class="stage-block" open>
+        <summary class="stage-block-head">
+          <span class="stage-block-title">{{.Title}}</span>
+          <span class="stage-block-meta">{{.Done}}/{{.Total}}</span>
+          <span class="stage-block-bar" aria-hidden="true"><span style="width:{{.Percent}}%"></span></span>
+        </summary>
+      {{end}}
+      <div class="stage-block-body">
+        {{range $i, $l := .Lessons}}
+        <div class="chapter{{if $l.Active}} active{{end}}{{if ne $l.Status "ready"}} locked{{end}}">
+          <a class="chapter-link" href="/watch/{{$l.ID}}">
+            <div class="chapter-num">{{add $i 1}}</div>
+            <div class="chapter-main">
+              <div class="chapter-title">{{$l.Title}}</div>
+              <div class="chapter-info">
+                {{if $l.Completed}}<span class="chip-done"></span>{{end}}
+                {{if eq $l.Status "ready"}}
+                  <span>{{fmtDuration $l.Duration}}</span>
+                {{else}}
+                  <span>{{statusText $l.Status}}</span>
+                {{end}}
+              </div>
+              {{if and (gt $l.Percent 0) (lt $l.Percent 100)}}
+              <div class="chapter-bar"><span style="width:{{$l.Percent}}%"></span></div>
               {{end}}
             </div>
-            {{if and (gt $l.Percent 0) (lt $l.Percent 100)}}
-            <div class="chapter-bar"><span style="width:{{$l.Percent}}%"></span></div>
-            {{end}}
-          </div>
-        </a>
-        {{if eq $l.Status "ready"}}
-        <a class="chapter-dl" href="/download/{{$l.ID}}" title="下载到本地" aria-label="下载 {{$l.Title}}">
-          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-            <path d="M12 3v12"/><path d="M7 11l5 5 5-5"/><path d="M4 21h16"/>
-          </svg>
-        </a>
+          </a>
+          {{if eq $l.Status "ready"}}
+          <a class="chapter-dl" href="/download/{{$l.ID}}" title="下载到本地" aria-label="下载 {{$l.Title}}">
+            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+              <path d="M12 3v12"/><path d="M7 11l5 5 5-5"/><path d="M4 21h16"/>
+            </svg>
+          </a>
+          {{end}}
+        </div>
         {{end}}
       </div>
+      {{if .Title}}
+      </details>
+      {{end}}
       {{end}}
     </div>
   </aside>

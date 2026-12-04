@@ -14,7 +14,7 @@
 
   <div class="pan-tabs">
     {{range .Providers}}
-    <a class="pan-tab{{if eq .Key $.Provider}} on{{end}}" href="/admin/pan?provider={{.Key}}{{if $.CourseID}}&course={{$.CourseID}}{{end}}">
+    <a class="pan-tab{{if eq .Key $.Provider}} on{{end}}" href="/admin/pan?provider={{.Key}}{{if $.CourseID}}&course={{$.CourseID}}{{end}}{{if $.StageID}}&stage={{$.StageID}}{{end}}">
       {{.Label}}
     </a>
     {{end}}
@@ -77,11 +77,11 @@
     <div class="notice notice-error" style="margin-top:16px">
       <div>{{.LoadError}}</div>
       <div style="margin-top:12px;display:flex;gap:8px;flex-wrap:wrap">
-        <a class="btn btn-sm" href="/admin/pan?provider={{.Provider}}{{if .CourseID}}&course={{.CourseID}}{{end}}">回到根目录</a>
+        <a class="btn btn-sm" href="/admin/pan?provider={{.Provider}}{{if .CourseID}}&course={{.CourseID}}{{end}}{{if .StageID}}&stage={{.StageID}}{{end}}">回到根目录</a>
         {{if .PathChain}}
-          <a class="btn btn-sm btn-ghost" href="/admin/pan?provider={{.Provider}}&path={{.ParentPath}}{{if .CourseID}}&course={{.CourseID}}{{end}}">返回上一级</a>
+          <a class="btn btn-sm btn-ghost" href="/admin/pan?provider={{.Provider}}&path={{.ParentPath}}{{if .CourseID}}&course={{.CourseID}}{{end}}{{if .StageID}}&stage={{.StageID}}{{end}}">返回上一级</a>
         {{end}}
-        <a class="btn btn-sm btn-ghost" href="/admin/pan?provider={{.Provider}}&path={{.PathChain}}{{if .CourseID}}&course={{.CourseID}}{{end}}">重试</a>
+        <a class="btn btn-sm btn-ghost" href="/admin/pan?provider={{.Provider}}&path={{.PathChain}}{{if .CourseID}}&course={{.CourseID}}{{end}}{{if .StageID}}&stage={{.StageID}}{{end}}">重试</a>
       </div>
     </div>
   {{end}}
@@ -93,7 +93,7 @@
 
       <div class="pan-toolbar">
         <div class="pan-crumb">
-          <a href="/admin/pan?provider={{.Provider}}{{if .CourseID}}&course={{.CourseID}}{{end}}">根目录</a>
+          <a href="/admin/pan?provider={{.Provider}}{{if .CourseID}}&course={{.CourseID}}{{end}}{{if .StageID}}&stage={{.StageID}}{{end}}">根目录</a>
           {{if .PathChain}}<span class="sep">/</span><span>当前目录</span>{{end}}
         </div>
         <label class="check-field">
@@ -102,11 +102,12 @@
         </label>
         <span class="batch-hint" data-batch-hint data-batch-empty="勾选视频或文件夹后可加入下载队列">勾选视频或文件夹后可加入下载队列</span>
         <div style="flex:1"></div>
-        <select class="select" name="course_id" style="width:auto;min-width:180px">
-          <option value="">选择目标课程…</option>
-          {{$cur := .CourseID}}
-          {{range .Courses}}
-          <option value="{{.ID}}" {{if eq (printf "%d" .ID) $cur}}selected{{end}}>{{.Title}}</option>
+        <select class="select" name="target" style="width:auto;min-width:220px;max-width:320px"
+                title="选择导入到哪门课程的哪个阶段">
+          <option value="">选择目标课程 / 阶段…</option>
+          {{$cur := .Target}}
+          {{range .Targets}}
+          <option value="{{.Value}}" {{if eq .Value $cur}}selected{{end}}>{{.Label}}</option>
           {{end}}
         </select>
         <button class="btn" type="submit" formaction="/admin/pan/import-recursive"
@@ -117,7 +118,7 @@
 
       <div class="panel pan-list" style="margin-top:12px">
         {{if .PathChain}}
-        <a class="pan-item pan-up" href="/admin/pan?provider={{.Provider}}&path={{.ParentPath}}{{if .CourseID}}&course={{.CourseID}}{{end}}">
+        <a class="pan-item pan-up" href="/admin/pan?provider={{.Provider}}&path={{.ParentPath}}{{if .CourseID}}&course={{.CourseID}}{{end}}{{if .StageID}}&stage={{.StageID}}{{end}}">
           <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
             <path d="M9 14l-4-4 4-4"/><path d="M5 10h9a5 5 0 0 1 0 10h-3"/>
           </svg>
@@ -131,7 +132,7 @@
             <div class="pan-item pan-dir">
               <input type="checkbox" name="dir" value="{{.Path}}" class="pan-check checkbox"
                      title="勾选后会把整个文件夹（含子目录）里的视频一起导入">
-              <a class="pan-enter" href="/admin/pan?provider={{$.Provider}}&path={{.Path}}{{if $.CourseID}}&course={{$.CourseID}}{{end}}">
+              <a class="pan-enter" href="/admin/pan?provider={{$.Provider}}&path={{.Path}}{{if $.CourseID}}&course={{$.CourseID}}{{end}}{{if $.StageID}}&stage={{$.StageID}}{{end}}">
                 <svg class="pan-icon dir" width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round">
                   <path d="M3 7a2 2 0 0 1 2-2h4l2 2.5h8a2 2 0 0 1 2 2V17a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/>
                 </svg>

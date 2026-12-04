@@ -19,6 +19,16 @@ type lessonView struct {
 	Active    bool
 }
 
+// 播放页侧栏按阶段分组；Title 为空表示「未分阶段」且课程本身没有阶段。
+type watchGroup struct {
+	ID      int64
+	Title   string
+	Total   int
+	Done    int
+	Percent int
+	Lessons []lessonView
+}
+
 func (s *Server) handleHome(w http.ResponseWriter, r *http.Request) {
 	user := userFrom(r)
 	courses, err := s.Store.ListCourses()
@@ -150,10 +160,17 @@ func (s *Server) handleWatch(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 
+	stages, err := s.Store.StagesByCourse(course.ID)
+	if err != nil {
+		stages = nil
+	}
+
 	s.render(w, r, "watch.html", map[string]any{
 		"Course":     course,
 		"Lesson":     lesson,
 		"Lessons":    views,
+		"Groups":     groupLessonsForWatch(stages, views),
+		"HasStages":  len(stages) > 0,
 		"PrevID":     prevID,
 		"NextID":     nextID,
 		"ResumeAt":   myProgress.Position,
@@ -161,6 +178,42 @@ func (s *Server) handleWatch(w http.ResponseWriter, r *http.Request) {
 		"ReadyCount": readyCount,
 		"DoneCount":  doneCount,
 	})
+}
+
+// groupLessonsForWatch 把侧栏小节按阶段分组，空阶段不显示。
+func groupLessonsForWatch(stages []store.Stage, views []lessonView) []watchGroup {
+	byStage := make(map[int64][]lessonView, len(stages))
+	for _, v := range views {
+		byStage[v.StageID] = append(byStage[v.StageID], v)
+	}
+
+	out := make([]watchGroup, 0, len(stages)+1)
+	add := func(id int64, title string, list []lessonView) {
+		if len(list) == 0 {
+			return
+		}
+		g := watchGroup{ID: id, Title: title, Total: len(list), Lessons: list}
+		for _, v := range list {
+			if v.Completed {
+				g.Done++
+			}
+		}
+		if g.Total > 0 {
+			g.Percent = g.Done * 100 / g.Total
+		}
+		out = append(out, g)
+	}
+
+	for _, st := range stages {
+		add(st.ID, st.Title, byStage[st.ID])
+	}
+	// 课程还没有阶段时不显示「未分阶段」标题，保持原来的平铺观感
+	restTitle := ""
+	if len(stages) > 0 {
+		restTitle = "未分阶段"
+	}
+	add(0, restTitle, byStage[0])
+	return out
 }
 
 func (s *Server) handleSaveProgress(w http.ResponseWriter, r *http.Request) {

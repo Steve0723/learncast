@@ -149,12 +149,89 @@ func (s *Server) handleAdminCourse(w http.ResponseWriter, r *http.Request) {
 		s.renderError(w, r, http.StatusInternalServerError, "读取小节失败")
 		return
 	}
+	stages, err := s.Store.StagesByCourse(id)
+	if err != nil {
+		s.renderError(w, r, http.StatusInternalServerError, "读取阶段失败")
+		return
+	}
 
 	s.render(w, r, "admin_course.html", map[string]any{
 		"Course":  course,
 		"Lessons": lessons,
+		"Stages":  stages,
+		"Groups":  groupLessons(stages, lessons),
 		"Message": r.URL.Query().Get("msg"),
 	})
+}
+
+// 小节行带上课内序号，按阶段分组后编号从 1 开始。
+type lessonRow struct {
+	store.Lesson
+	Index int
+}
+
+// 一个阶段（或「未分阶段」）以及它下面的小节。
+type stageGroup struct {
+	ID      int64
+	Title   string
+	Lessons []lessonRow
+	IsStage bool // false 表示「未分阶段」
+	Ready   int  // 可播放的数量
+	Failed  int  // 失败的数量
+	Busy    int  // 还在下载 / 转码的数量
+}
+
+func groupLessons(stages []store.Stage, lessons []store.Lesson) []stageGroup {
+	byStage := make(map[int64][]store.Lesson, len(stages))
+	for _, l := range lessons {
+		byStage[l.StageID] = append(byStage[l.StageID], l)
+	}
+
+	build := func(id int64, title string, list []store.Lesson, isStage bool) stageGroup {
+		g := stageGroup{ID: id, Title: title, IsStage: isStage, Lessons: toRows(list)}
+		for _, l := range list {
+			switch l.Status {
+			case store.StatusReady:
+				g.Ready++
+			case store.StatusFailed:
+				g.Failed++
+			case store.StatusPending, store.StatusQueued, store.StatusDownloading, store.StatusProcessing:
+				g.Busy++
+			}
+		}
+		return g
+	}
+
+	out := make([]stageGroup, 0, len(stages)+1)
+	for _, st := range stages {
+		out = append(out, build(st.ID, st.Title, byStage[st.ID], true))
+	}
+
+	// 未分阶段：只有真的有零散小节、或者整个课程还没有阶段时才显示
+	if rest := byStage[0]; len(rest) > 0 || len(stages) == 0 {
+		out = append(out, build(0, "未分阶段", rest, false))
+	}
+	return out
+}
+
+func toRows(lessons []store.Lesson) []lessonRow {
+	rows := make([]lessonRow, len(lessons))
+	for i, l := range lessons {
+		rows[i] = lessonRow{Lesson: l, Index: i + 1}
+	}
+	return rows
+}
+
+// stageOfCourse 校验阶段确实属于这门课程，不合法就当作未分阶段。
+func (s *Server) stageOfCourse(courseID, stageID int64) int64 {
+	if stageID <= 0 {
+		return 0
+	}
+	st, err := s.Store.GetStage(stageID)
+	if err != nil || st.CourseID != courseID {
+		return 0
+	}
+	return stageID
 }
 
 // handleUploadLesson 接收原始文件流（不是 multipart），直接落盘，
@@ -172,6 +249,7 @@ func (s *Server) handleUploadLesson(w http.ResponseWriter, r *http.Request) {
 
 	filename := sanitizeFilename(r.URL.Query().Get("filename"))
 	title := strings.TrimSpace(r.URL.Query().Get("title"))
+	stageID := s.stageOfCourse(courseID, int64(parseIntDefault(r.URL.Query().Get("stage"), 0)))
 	ext := strings.ToLower(filepath.Ext(filename))
 	if !allowedVideoExt[ext] {
 		writeJSON(w, http.StatusBadRequest, map[string]any{
@@ -215,7 +293,7 @@ func (s *Server) handleUploadLesson(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	lessonID, err := s.Store.CreateLesson(courseID, title, filename)
+	lessonID, err := s.Store.CreateLesson(courseID, stageID, title, filename)
 	if err != nil {
 		cleanup()
 		writeJSON(w, http.StatusInternalServerError, map[string]any{"ok": false, "error": err.Error()})
@@ -267,6 +345,7 @@ func (s *Server) handleImportLessons(w http.ResponseWriter, r *http.Request) {
 	}
 
 	raw := r.FormValue("urls")
+	stageID := s.stageOfCourse(courseID, int64(parseIntDefault(r.FormValue("stage_id"), 0)))
 	created := 0
 	var rejected []string
 
@@ -293,7 +372,7 @@ func (s *Server) handleImportLessons(w http.ResponseWriter, r *http.Request) {
 			title = titleFromURL(u)
 		}
 
-		if _, err := s.Store.CreateRemoteLesson(courseID, title, title, rawURL); err != nil {
+		if _, err := s.Store.CreateRemoteLesson(courseID, stageID, title, title, rawURL); err != nil {
 			rejected = append(rejected, rawURL)
 			continue
 		}

@@ -181,20 +181,27 @@
   }
 
   /* ---------------- 上传 ---------------- */
-  var dropzone = document.getElementById('dropzone');
-  if (dropzone) {
-    initUpload(dropzone);
-  }
+  // 课程页每个阶段卡片都是一个独立的上传区，各自把自己收到的文件传到对应阶段
+  Array.prototype.forEach.call(document.querySelectorAll('[data-upload-zone]'), function (zone) {
+    initUpload(zone);
+  });
 
   function initUpload(zone) {
     var courseId = zone.dataset.courseId;
-    var fileInput = document.getElementById('fileInput');
-    var list = document.getElementById('uploadList');
+    var stageId = zone.dataset.stageId || '0';
+    var fileInput = zone.querySelector('input[type=file]');
+    var list = zone.querySelector('.upload-list');
+    var trigger = zone.querySelector('[data-upload-trigger]');
+    if (!fileInput || !list) return;
+
     var queue = [];
     var running = false;
     var uploadedIds = [];
 
-    zone.addEventListener('click', function () { fileInput.click(); });
+    // 阶段卡片头部和空状态里都可能有「上传视频」按钮
+    Array.prototype.forEach.call(zone.querySelectorAll('[data-upload-trigger]'), function (btn) {
+      btn.addEventListener('click', function () { fileInput.click(); });
+    });
 
     ['dragenter', 'dragover'].forEach(function (ev) {
       zone.addEventListener(ev, function (e) {
@@ -202,13 +209,12 @@
         zone.classList.add('drag');
       });
     });
-    ['dragleave', 'drop'].forEach(function (ev) {
-      zone.addEventListener(ev, function (e) {
-        e.preventDefault();
-        zone.classList.remove('drag');
-      });
+    zone.addEventListener('dragleave', function (e) {
+      if (!zone.contains(e.relatedTarget)) zone.classList.remove('drag');
     });
     zone.addEventListener('drop', function (e) {
+      e.preventDefault();
+      zone.classList.remove('drag');
       enqueue(Array.prototype.slice.call(e.dataTransfer.files));
     });
     fileInput.addEventListener('change', function () {
@@ -273,7 +279,8 @@
         var title = file.name.replace(/\.[^.]+$/, '');
         var url = '/admin/courses/' + courseId + '/upload'
           + '?title=' + encodeURIComponent(title)
-          + '&filename=' + encodeURIComponent(file.name);
+          + '&filename=' + encodeURIComponent(file.name)
+          + '&stage=' + encodeURIComponent(stageId);
 
         var xhr = new XMLHttpRequest();
         xhr.open('POST', url);
@@ -348,6 +355,175 @@
       showToast(msg);
     }
   }
+
+  /* ---------------- 阶段拖拽排序 ---------------- */
+  // 鼠标和触屏都走 pointer 事件：按住卡片左上角的手柄拖动，
+  // 拖动过程中实时换位，松手后把新顺序存到服务端。
+  (function initStageSort() {
+    var list = document.querySelector('[data-stage-list]');
+    if (!list) return;
+
+    var courseId = list.dataset.courseId;
+    var dragCard = null;
+    var startY = 0;
+    var moved = false;
+    var dirty = false;
+
+    function sortableCards() {
+      return Array.prototype.slice.call(list.querySelectorAll('[data-sortable]'));
+    }
+
+    // 顺序变了就把左边的序号重排一遍
+    function renumber() {
+      sortableCards().forEach(function (card, i) {
+        var badge = card.querySelector('.stage-index');
+        if (badge) badge.textContent = i + 1;
+      });
+    }
+
+    // 拖动中的卡片自己也在鼠标下面，所以要跳过它再找目标
+    function cardUnder(x, y) {
+      var stack = document.elementsFromPoint ? document.elementsFromPoint(x, y) : [document.elementFromPoint(x, y)];
+      for (var i = 0; i < stack.length; i++) {
+        var el = stack[i];
+        if (!el || !el.closest) continue;
+        var card = el.closest('[data-sortable]');
+        if (card && card !== dragCard) return card;
+      }
+      return null;
+    }
+
+    list.addEventListener('pointerdown', function (e) {
+      var handle = e.target.closest ? e.target.closest('[data-drag-handle]') : null;
+      if (!handle) return;
+      dragCard = handle.closest('[data-sortable]');
+      if (!dragCard) return;
+
+      e.preventDefault();
+      startY = e.clientY;
+      moved = false;
+      dragCard.classList.add('is-dragging');
+      document.body.classList.add('is-sorting');
+      try { handle.setPointerCapture(e.pointerId); } catch (err) {}
+    });
+
+    list.addEventListener('pointermove', function (e) {
+      if (!dragCard) return;
+      if (!moved && Math.abs(e.clientY - startY) < 4) return;
+      moved = true;
+
+      var over = cardUnder(e.clientX, e.clientY);
+      if (!over) return;
+
+      var rect = over.getBoundingClientRect();
+      if (e.clientY > rect.top + rect.height / 2) {
+        if (over.nextElementSibling !== dragCard) {
+          list.insertBefore(dragCard, over.nextElementSibling);
+          dirty = true;
+        }
+      } else if (over !== dragCard.nextElementSibling) {
+        list.insertBefore(dragCard, over);
+        dirty = true;
+      }
+      renumber();
+    });
+
+    function finish() {
+      if (!dragCard) return;
+      dragCard.classList.remove('is-dragging');
+      document.body.classList.remove('is-sorting');
+      dragCard = null;
+      moved = false;
+      if (!dirty) return;
+      dirty = false;
+
+      var ids = sortableCards().map(function (c) { return c.dataset.stageId; }).join(',');
+      fetch('/admin/stages/reorder', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+        body: 'course_id=' + encodeURIComponent(courseId) + '&ids=' + encodeURIComponent(ids)
+      }).then(function (r) { return r.json(); }).then(function (d) {
+        if (!d.ok) throw new Error(d.error || 'save failed');
+        showToast('阶段顺序已更新');
+      }).catch(function () {
+        showToast('顺序没保存成功，正在重新加载');
+        setTimeout(function () { location.reload(); }, 900);
+      });
+    }
+
+    list.addEventListener('pointerup', finish);
+    list.addEventListener('pointercancel', finish);
+  })();
+
+  /* ---------------- 点标题直接改阶段名称 ---------------- */
+  // 标题本身就是入口：点一下变输入框，回车保存、Esc 取消、失焦也算保存。
+  (function initStageTitleEdit() {
+    var titles = document.querySelectorAll('[data-stage-title]');
+    if (!titles.length) return;
+
+    function syncRenamePanel(titleEl, text) {
+      var card = titleEl.closest('.stage-card');
+      if (!card) return;
+      var input = card.querySelector('.stage-rename input[name="title"]');
+      if (input) input.value = text;
+      var delForm = card.querySelector('form[data-confirm]');
+      if (delForm) delForm.dataset.confirm = delForm.dataset.confirm.replace(/\u300c[^\u300d]*\u300d/, '\u300c' + text + '\u300d');
+    }
+
+    Array.prototype.forEach.call(titles, function (titleEl) {
+      titleEl.addEventListener('click', function () {
+        if (titleEl.classList.contains('is-editing')) return;
+        var old = (titleEl.textContent || '').trim();
+        var input = document.createElement('input');
+        input.className = 'stage-title-input';
+        input.type = 'text';
+        input.value = old;
+        input.maxLength = 60;
+        input.setAttribute('aria-label', '阶段名称');
+
+        titleEl.classList.add('is-editing');
+        titleEl.textContent = '';
+        titleEl.appendChild(input);
+        input.focus();
+        input.select();
+
+        var done = false;
+        function stop(save) {
+          if (done) return;
+          done = true;
+          var next = (input.value || '').trim();
+          titleEl.classList.remove('is-editing');
+          titleEl.textContent = next || old;
+          if (!save || !next || next === old) return;
+
+          fetch(titleEl.dataset.renameUrl, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+            body: 'title=' + encodeURIComponent(next)
+          }).then(function (r) {
+            if (!r.ok) throw new Error('rename failed');
+            syncRenamePanel(titleEl, next);
+            showToast('阶段名称已更新');
+          }).catch(function () {
+            titleEl.textContent = old;
+            showToast('改名没成功，请重试');
+          });
+        }
+
+        input.addEventListener('keydown', function (e) {
+          if (e.isComposing) return; // 中文输入法选词时的回车不算保存
+          if (e.key === 'Enter') {
+            e.preventDefault();
+            stop(true);
+          } else if (e.key === 'Escape') {
+            e.preventDefault();
+            stop(false);
+          }
+        });
+        input.addEventListener('blur', function () { stop(true); });
+      });
+    });
+  })();
 
   /* ---------------- 勾选与表单提交 ---------------- */
   // 统一的勾选契约：
@@ -463,7 +639,7 @@
   /* ---------------- 有任务在跑时自动刷新进度 ---------------- */
   // 只在小节管理页生效，并且用户正在输入或已勾选任务时不打断
   (function autoRefresh() {
-    if (!document.getElementById('uploadList')) return;
+    if (!document.querySelector('[data-upload-zone]')) return;
     var running = document.querySelector('.badge-downloading, .badge-queued, .badge-processing, .badge-pending');
     if (!running) return;
     setInterval(function () {

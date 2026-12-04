@@ -12,8 +12,12 @@ type Course struct {
 	Cover       string
 	Sort        int
 	LessonCount int
+	StageCount  int
 	TotalSec    float64
 }
+
+// stageCountExpr：课程下的阶段数，首页卡片用来显示「3 个阶段」。
+const stageCountExpr = `(SELECT COUNT(*) FROM stages s WHERE s.course_id = c.id)`
 
 // coverExpr：课程没设封面时，自动退回到第一节课转码生成的截图，
 // 这样上传完视频就有一张能看的封面，不用再手动设置。
@@ -26,7 +30,7 @@ const coverExpr = `COALESCE(NULLIF(c.cover, ''), (
 func (s *Store) ListCourses() ([]Course, error) {
 	rows, err := s.DB.Query(`
 		SELECT c.id, c.title, c.description, ` + coverExpr + `, c.sort,
-		       COUNT(l.id),
+		       COUNT(l.id), ` + stageCountExpr + `,
 		       COALESCE(SUM(CASE WHEN l.status='ready' THEN l.duration_sec ELSE 0 END), 0)
 		FROM courses c
 		LEFT JOIN lessons l ON l.course_id = c.id
@@ -41,7 +45,7 @@ func (s *Store) ListCourses() ([]Course, error) {
 	for rows.Next() {
 		var c Course
 		if err := rows.Scan(&c.ID, &c.Title, &c.Description, &c.Cover, &c.Sort,
-			&c.LessonCount, &c.TotalSec); err != nil {
+			&c.LessonCount, &c.StageCount, &c.TotalSec); err != nil {
 			return nil, err
 		}
 		out = append(out, c)
@@ -53,13 +57,13 @@ func (s *Store) GetCourse(id int64) (*Course, error) {
 	var c Course
 	err := s.DB.QueryRow(`
 		SELECT c.id, c.title, c.description, `+coverExpr+`, c.sort,
-		       COUNT(l.id),
+		       COUNT(l.id), `+stageCountExpr+`,
 		       COALESCE(SUM(CASE WHEN l.status='ready' THEN l.duration_sec ELSE 0 END), 0)
 		FROM courses c
 		LEFT JOIN lessons l ON l.course_id = c.id
 		WHERE c.id = ?
 		GROUP BY c.id`, id,
-	).Scan(&c.ID, &c.Title, &c.Description, &c.Cover, &c.Sort, &c.LessonCount, &c.TotalSec)
+	).Scan(&c.ID, &c.Title, &c.Description, &c.Cover, &c.Sort, &c.LessonCount, &c.StageCount, &c.TotalSec)
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil, ErrNotFound
 	}

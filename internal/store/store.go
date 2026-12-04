@@ -64,9 +64,21 @@ var schema = []string{
 		created_at  INTEGER NOT NULL DEFAULT (strftime('%s','now'))
 	)`,
 
+	// 阶段：课程下的分组，比如「第一阶段 · 入门」。小节可以不属于任何阶段（stage_id = 0）
+	`CREATE TABLE IF NOT EXISTS stages (
+		id         INTEGER PRIMARY KEY AUTOINCREMENT,
+		course_id  INTEGER NOT NULL REFERENCES courses(id) ON DELETE CASCADE,
+		title      TEXT NOT NULL,
+		sort       INTEGER NOT NULL DEFAULT 0,
+		created_at INTEGER NOT NULL DEFAULT (strftime('%s','now'))
+	)`,
+
+	`CREATE INDEX IF NOT EXISTS idx_stages_course ON stages(course_id, sort)`,
+
 	`CREATE TABLE IF NOT EXISTS lessons (
 		id           INTEGER PRIMARY KEY AUTOINCREMENT,
 		course_id    INTEGER NOT NULL REFERENCES courses(id) ON DELETE CASCADE,
+		stage_id     INTEGER NOT NULL DEFAULT 0,
 		title        TEXT NOT NULL,
 		source_name  TEXT NOT NULL DEFAULT '',
 		video_file   TEXT NOT NULL DEFAULT '',
@@ -121,6 +133,7 @@ func (s *Store) migrate() error {
 
 	// 老版本数据库升级：lessons 表补上直链导入相关字段
 	columns := []struct{ name, def string }{
+		{"stage_id", "INTEGER NOT NULL DEFAULT 0"},
 		{"remote_url", "TEXT NOT NULL DEFAULT ''"},
 		{"bytes_done", "INTEGER NOT NULL DEFAULT 0"},
 		{"bytes_total", "INTEGER NOT NULL DEFAULT 0"},

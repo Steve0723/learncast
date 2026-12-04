@@ -97,6 +97,14 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("POST /admin/lessons/{id}/retry", admin(s.handleRetryLesson))
 	mux.HandleFunc("POST /admin/lessons/batch", admin(s.handleBatchLessons))
 	mux.HandleFunc("POST /admin/lessons/{id}/move", admin(s.handleMoveLesson))
+	mux.HandleFunc("POST /admin/lessons/{id}/stage", admin(s.handleMoveLessonStage))
+
+	// 阶段（课程下的分组）
+	mux.HandleFunc("POST /admin/stages", admin(s.handleCreateStage))
+	mux.HandleFunc("POST /admin/stages/{id}/rename", admin(s.handleRenameStage))
+	mux.HandleFunc("POST /admin/stages/{id}/delete", admin(s.handleDeleteStage))
+	mux.HandleFunc("POST /admin/stages/{id}/move", admin(s.handleMoveStage))
+	mux.HandleFunc("POST /admin/stages/reorder", admin(s.handleReorderStages))
 	mux.HandleFunc("GET /admin/status/{id}", admin(s.handleStatusJSON))
 	mux.HandleFunc("GET /admin/users", admin(s.handleAdminUsers))
 	mux.HandleFunc("POST /admin/users", admin(s.handleCreateUser))

@@ -19,6 +19,7 @@ const (
 type Lesson struct {
 	ID         int64
 	CourseID   int64
+	StageID    int64 // 0 表示未分阶段
 	Title      string
 	SourceName string
 	VideoFile  string
@@ -41,14 +42,14 @@ type Lesson struct {
 	SourcePickCode string
 }
 
-const lessonCols = `id, course_id, title, source_name, video_file, poster_file,
+const lessonCols = `id, course_id, stage_id, title, source_name, video_file, poster_file,
 	duration_sec, size_bytes, status, err_msg, sort, created_at,
 	remote_url, bytes_done, bytes_total,
 	source_provider, source_file_id, source_pick_code`
 
 func scanLesson(row interface{ Scan(...any) error }) (*Lesson, error) {
 	var l Lesson
-	err := row.Scan(&l.ID, &l.CourseID, &l.Title, &l.SourceName, &l.VideoFile,
+	err := row.Scan(&l.ID, &l.CourseID, &l.StageID, &l.Title, &l.SourceName, &l.VideoFile,
 		&l.PosterFile, &l.Duration, &l.SizeBytes, &l.Status, &l.ErrMsg,
 		&l.Sort, &l.CreatedAt, &l.RemoteURL, &l.BytesDone, &l.BytesTotal,
 		&l.SourceProvider, &l.SourceFileID, &l.SourcePickCode)
@@ -62,8 +63,10 @@ func scanLesson(row interface{ Scan(...any) error }) (*Lesson, error) {
 }
 
 func (s *Store) LessonsByCourse(courseID int64) ([]Lesson, error) {
+	// 课程内的顺序 = 阶段顺序 → 阶段内 sort；未分阶段（没有对应 stage 行）排最后
 	rows, err := s.DB.Query(
-		`SELECT `+lessonCols+` FROM lessons WHERE course_id = ? ORDER BY sort, id`,
+		`SELECT `+lessonCols+` FROM lessons l WHERE l.course_id = ?
+		 ORDER BY (SELECT COALESCE(s.sort, 999999) FROM stages s WHERE s.id = l.stage_id), l.sort, l.id`,
 		courseID,
 	)
 	if err != nil {
@@ -87,16 +90,36 @@ func (s *Store) GetLesson(id int64) (*Lesson, error) {
 		`SELECT `+lessonCols+` FROM lessons WHERE id = ?`, id))
 }
 
-func (s *Store) CreateLesson(courseID int64, title, sourceName string) (int64, error) {
+func (s *Store) CreateLesson(courseID, stageID int64, title, sourceName string) (int64, error) {
 	res, err := s.DB.Exec(
-		`INSERT INTO lessons(course_id, title, source_name, sort)
-		 VALUES(?, ?, ?, (SELECT COALESCE(MAX(sort),0)+1 FROM lessons WHERE course_id = ?))`,
-		courseID, title, sourceName, courseID,
+		`INSERT INTO lessons(course_id, stage_id, title, source_name, sort)
+		 VALUES(?, ?, ?, ?, (SELECT COALESCE(MAX(sort),0)+1 FROM lessons WHERE course_id = ? AND stage_id = ?))`,
+		courseID, stageID, title, sourceName, courseID, stageID,
 	)
 	if err != nil {
 		return 0, err
 	}
 	return res.LastInsertId()
+}
+
+// MoveLessonToStage 把小节挪到另一个阶段（stageID 传 0 表示挪回未分阶段），
+// 并排到该阶段末尾。
+func (s *Store) MoveLessonToStage(id, stageID int64) error {
+	lesson, err := s.GetLesson(id)
+	if err != nil {
+		return err
+	}
+	if lesson.StageID == stageID {
+		return nil
+	}
+	_, err = s.DB.Exec(
+		`UPDATE lessons
+		 SET stage_id = ?,
+		     sort = (SELECT COALESCE(MAX(sort),0)+1 FROM lessons WHERE course_id = ? AND stage_id = ?)
+		 WHERE id = ?`,
+		stageID, lesson.CourseID, stageID, id,
+	)
+	return err
 }
 
 func (s *Store) RenameLesson(id int64, title string) error {
@@ -165,11 +188,12 @@ func (s *Store) MoveLesson(id int64, delta int) error {
 	}
 	var neighborID int64
 	var neighborSort int
-	q := `SELECT id, sort FROM lessons WHERE course_id = ? AND sort > ? ORDER BY sort LIMIT 1`
+	// 只在同一阶段内交换，避免「上移」把小节挪进上一个阶段
+	q := `SELECT id, sort FROM lessons WHERE course_id = ? AND stage_id = ? AND sort > ? ORDER BY sort LIMIT 1`
 	if delta < 0 {
-		q = `SELECT id, sort FROM lessons WHERE course_id = ? AND sort < ? ORDER BY sort DESC LIMIT 1`
+		q = `SELECT id, sort FROM lessons WHERE course_id = ? AND stage_id = ? AND sort < ? ORDER BY sort DESC LIMIT 1`
 	}
-	err = s.DB.QueryRow(q, lesson.CourseID, lesson.Sort).Scan(&neighborID, &neighborSort)
+	err = s.DB.QueryRow(q, lesson.CourseID, lesson.StageID, lesson.Sort).Scan(&neighborID, &neighborSort)
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil // 已经在两端
 	}
@@ -249,11 +273,11 @@ func (s *Store) CountLessonsByStatus(status string) (int, error) {
 // ---------- 从网盘 / 直链导入 ----------
 
 // CreateRemoteLesson 建一条"待下载"的记录，下载完成后再由转码 worker 接手。
-func (s *Store) CreateRemoteLesson(courseID int64, title, sourceName, remoteURL string) (int64, error) {
+func (s *Store) CreateRemoteLesson(courseID, stageID int64, title, sourceName, remoteURL string) (int64, error) {
 	res, err := s.DB.Exec(
-		`INSERT INTO lessons(course_id, title, source_name, remote_url, status, sort)
-		 VALUES(?, ?, ?, ?, ?, (SELECT COALESCE(MAX(sort),0)+1 FROM lessons WHERE course_id = ?))`,
-		courseID, title, sourceName, remoteURL, StatusQueued, courseID,
+		`INSERT INTO lessons(course_id, stage_id, title, source_name, remote_url, status, sort)
+		 VALUES(?, ?, ?, ?, ?, ?, (SELECT COALESCE(MAX(sort),0)+1 FROM lessons WHERE course_id = ? AND stage_id = ?))`,
+		courseID, stageID, title, sourceName, remoteURL, StatusQueued, courseID, stageID,
 	)
 	if err != nil {
 		return 0, err

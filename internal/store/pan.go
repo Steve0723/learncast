@@ -60,13 +60,13 @@ func (s *Store) DeletePanCookie(provider string) error {
 // CreatePanLesson 从网盘文件建一条下载任务。
 // 只记录"哪个网盘的哪个文件"，直链等 worker 真正开始下载时再换，
 // 避免排队久了签名过期。
-func (s *Store) CreatePanLesson(courseID int64, title, provider, fileID, pickCode string) (int64, error) {
+func (s *Store) CreatePanLesson(courseID, stageID int64, title, provider, fileID, pickCode string) (int64, error) {
 	res, err := s.DB.Exec(
-		`INSERT INTO lessons(course_id, title, source_name, source_provider,
+		`INSERT INTO lessons(course_id, stage_id, title, source_name, source_provider,
 			source_file_id, source_pick_code, status, sort)
-		 VALUES(?, ?, ?, ?, ?, ?, ?,
-			(SELECT COALESCE(MAX(sort),0)+1 FROM lessons WHERE course_id = ?))`,
-		courseID, title, title, provider, fileID, pickCode, StatusQueued, courseID,
+		 VALUES(?, ?, ?, ?, ?, ?, ?, ?,
+			(SELECT COALESCE(MAX(sort),0)+1 FROM lessons WHERE course_id = ? AND stage_id = ?))`,
+		courseID, stageID, title, title, provider, fileID, pickCode, StatusQueued, courseID, stageID,
 	)
 	if err != nil {
 		return 0, err

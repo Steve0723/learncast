@@ -58,6 +58,32 @@ func (s *Server) handlePanPage(w http.ResponseWriter, r *http.Request) {
 
 	courses, _ := s.Store.ListCourses()
 
+	// 课程 / 阶段合并成一个下拉：值形如 "课程ID:阶段ID"，阶段 0 表示未分阶段
+	type targetOption struct{ Value, Label string }
+	var targets []targetOption
+	for _, c := range courses {
+		targets = append(targets, targetOption{
+			Value: itoa(c.ID) + ":0",
+			Label: c.Title + "（未分阶段）",
+		})
+		sts, _ := s.Store.StagesByCourse(c.ID)
+		for _, st := range sts {
+			targets = append(targets, targetOption{
+				Value: itoa(c.ID) + ":" + itoa(st.ID),
+				Label: c.Title + " / " + st.Title,
+			})
+		}
+	}
+
+	target := ""
+	if courseID != "" {
+		stageParam := q.Get("stage")
+		if stageParam == "" {
+			stageParam = "0"
+		}
+		target = courseID + ":" + stageParam
+	}
+
 	// 凭证类错误才自动展开配置区，路径错误没必要打扰
 	needConfig := loadErr != "" && (strings.Contains(loadErr, "登录") ||
 		strings.Contains(loadErr, "密码") || strings.Contains(loadErr, "Cookie") ||
@@ -79,6 +105,9 @@ func (s *Server) handlePanPage(w http.ResponseWriter, r *http.Request) {
 		"ParentPath": parentPath(pathChain),
 		"Courses":    courses,
 		"CourseID":   courseID,
+		"StageID":    q.Get("stage"),
+		"Targets":    targets,
+		"Target":     target,
 		"Message":    q.Get("msg"),
 	})
 }
@@ -164,13 +193,14 @@ func (s *Server) handlePanDownload(w http.ResponseWriter, r *http.Request) {
 	}
 
 	providerKey := r.FormValue("provider")
-	courseID := parseIntDefault(r.FormValue("course_id"), 0)
+	courseID, stageID := panTarget(r)
 	pathChain := r.FormValue("path")
 
 	if courseID == 0 {
 		http.Redirect(w, r, "/admin/pan?provider="+providerKey+"&path="+pathChain+"&msg="+urlMsg("请先选择要导入的课程"), http.StatusSeeOther)
 		return
 	}
+	stageID = s.stageOfCourse(int64(courseID), stageID)
 	if _, err := s.Store.GetCourse(int64(courseID)); err != nil {
 		s.renderError(w, r, http.StatusNotFound, "课程不存在")
 		return
@@ -191,7 +221,7 @@ func (s *Server) handlePanDownload(w http.ResponseWriter, r *http.Request) {
 			continue
 		}
 		title := strings.TrimSuffix(name, fileExt(name))
-		if _, err := s.Store.CreatePanLesson(int64(courseID), title, providerKey, fileID, pickCode); err != nil {
+		if _, err := s.Store.CreatePanLesson(int64(courseID), stageID, title, providerKey, fileID, pickCode); err != nil {
 			continue
 		}
 		created++
@@ -202,15 +232,14 @@ func (s *Server) handlePanDownload(w http.ResponseWriter, r *http.Request) {
 	if len(dirs) > 0 {
 		// 遍历多个目录可能比较慢，给足时间
 		ctx, cancel := context.WithTimeout(r.Context(), 120*time.Second)
-		n, err := s.importPanDirs(ctx, providerKey, int64(courseID), dirs)
+		n, err := s.importPanDirs(ctx, providerKey, int64(courseID), stageID, dirs)
 		cancel()
 		if err != nil && n == 0 {
 			msg := "文件夹导入失败：" + err.Error()
 			if errors.Is(err, pan.ErrNoCredential) {
 				msg = err.Error()
 			}
-			http.Redirect(w, r, "/admin/pan?provider="+providerKey+"&path="+pathChain+
-				"&course="+itoa(int64(courseID))+"&msg="+urlMsg(msg), http.StatusSeeOther)
+			http.Redirect(w, r, panBack(providerKey, pathChain, courseID, stageID, msg), http.StatusSeeOther)
 			return
 		}
 		created += n
@@ -232,16 +261,16 @@ func (s *Server) handlePanDownload(w http.ResponseWriter, r *http.Request) {
 	}
 
 	if created > 0 {
-		s.Log.Printf("[网盘] 课程 %d 新增 %d 个下载任务", courseID, created)
+		s.Log.Printf("[网盘] 课程 %d 阶段 %d 新增 %d 个下载任务", courseID, stageID, created)
 		http.Redirect(w, r, "/admin/courses/"+itoa(int64(courseID))+"?msg="+urlMsg(msg), http.StatusSeeOther)
 		return
 	}
-	http.Redirect(w, r, "/admin/pan?provider="+providerKey+"&path="+pathChain+"&course="+itoa(int64(courseID))+"&msg="+urlMsg(msg), http.StatusSeeOther)
+	http.Redirect(w, r, panBack(providerKey, pathChain, courseID, stageID, msg), http.StatusSeeOther)
 }
 
 // importPanDirs 把若干目录递归展开成视频并加入队列，返回实际新建的数量。
 // 单个目录遍历失败不中断其余目录，只有全都没建成功时才把错误返回。
-func (s *Server) importPanDirs(ctx context.Context, providerKey string, courseID int64, dirs []string) (int, error) {
+func (s *Server) importPanDirs(ctx context.Context, providerKey string, courseID, stageID int64, dirs []string) (int, error) {
 	cookie, err := s.Store.PanCookie(providerKey)
 	if err != nil || cookie == "" {
 		return 0, pan.ErrNoCredential
@@ -266,7 +295,7 @@ func (s *Server) importPanDirs(ctx context.Context, providerKey string, courseID
 	created := 0
 	for _, f := range files {
 		title := strings.TrimSuffix(f.Name, fileExt(f.Name))
-		if _, err := s.Store.CreatePanLesson(courseID, title, providerKey, f.ID, f.PickCode); err != nil {
+		if _, err := s.Store.CreatePanLesson(courseID, stageID, title, providerKey, f.ID, f.PickCode); err != nil {
 			continue
 		}
 		created++
@@ -287,7 +316,7 @@ func (s *Server) handlePanRecursiveImport(w http.ResponseWriter, r *http.Request
 	}
 
 	providerKey := r.FormValue("provider")
-	courseID := parseIntDefault(r.FormValue("course_id"), 0)
+	courseID, stageID := panTarget(r)
 	rootPath := r.FormValue("path")
 
 	if courseID == 0 {
@@ -298,10 +327,11 @@ func (s *Server) handlePanRecursiveImport(w http.ResponseWriter, r *http.Request
 		s.renderError(w, r, http.StatusNotFound, "课程不存在")
 		return
 	}
+	stageID = s.stageOfCourse(int64(courseID), stageID)
 
 	cookie, err := s.Store.PanCookie(providerKey)
 	if err != nil {
-		http.Redirect(w, r, "/admin/pan?provider="+providerKey+"&msg="+urlMsg("请先配置网盘"), http.StatusSeeOther)
+		http.Redirect(w, r, panBack(providerKey, rootPath, courseID, stageID, "请先配置网盘"), http.StatusSeeOther)
 		return
 	}
 	provider, err := pan.New(providerKey, cookie)
@@ -316,15 +346,14 @@ func (s *Server) handlePanRecursiveImport(w http.ResponseWriter, r *http.Request
 
 	var files []pan.Entry
 	if err := collectVideos(ctx, provider, rootPath, 0, &files); err != nil && len(files) == 0 {
-		http.Redirect(w, r, "/admin/pan?provider="+providerKey+"&path="+rootPath+
-			"&msg="+urlMsg("遍历失败："+err.Error()), http.StatusSeeOther)
+		http.Redirect(w, r, panBack(providerKey, rootPath, courseID, stageID, "遍历失败："+err.Error()), http.StatusSeeOther)
 		return
 	}
 
 	created := 0
 	for _, f := range files {
 		title := strings.TrimSuffix(f.Name, fileExt(f.Name))
-		if _, err := s.Store.CreatePanLesson(int64(courseID), title, providerKey, f.ID, f.PickCode); err != nil {
+		if _, err := s.Store.CreatePanLesson(int64(courseID), stageID, title, providerKey, f.ID, f.PickCode); err != nil {
 			continue
 		}
 		created++
@@ -336,12 +365,42 @@ func (s *Server) handlePanRecursiveImport(w http.ResponseWriter, r *http.Request
 		if created >= maxRecursiveFiles {
 			msg += "（已达单次上限 " + itoa(int64(maxRecursiveFiles)) + " 个）"
 		}
-		s.Log.Printf("[网盘] 课程 %d 递归导入 %d 个视频", courseID, created)
+		s.Log.Printf("[网盘] 课程 %d 阶段 %d 递归导入 %d 个视频", courseID, stageID, created)
 		http.Redirect(w, r, "/admin/courses/"+itoa(int64(courseID))+"?msg="+urlMsg(msg), http.StatusSeeOther)
 		return
 	}
-	http.Redirect(w, r, "/admin/pan?provider="+providerKey+"&path="+rootPath+
-		"&course="+itoa(int64(courseID))+"&msg="+urlMsg(msg), http.StatusSeeOther)
+	http.Redirect(w, r, panBack(providerKey, rootPath, courseID, stageID, msg), http.StatusSeeOther)
+}
+
+// panTarget 解析网盘页的「课程 / 阶段」合并下拉（值形如 "12:3"），
+// 同时兼容老表单里分开的 course_id / stage_id。
+func panTarget(r *http.Request) (courseID int, stageID int64) {
+	if target := strings.TrimSpace(r.FormValue("target")); target != "" {
+		parts := strings.SplitN(target, ":", 2)
+		courseID = parseIntDefault(parts[0], 0)
+		if len(parts) == 2 {
+			stageID = int64(parseIntDefault(parts[1], 0))
+		}
+		return courseID, stageID
+	}
+	courseID = parseIntDefault(r.FormValue("course_id"), 0)
+	stageID = int64(parseIntDefault(r.FormValue("stage_id"), 0))
+	return courseID, stageID
+}
+
+// panBack 拼回网盘页的地址，保留已选的课程与阶段。
+func panBack(providerKey, pathChain string, courseID int, stageID int64, msg string) string {
+	u := "/admin/pan?provider=" + providerKey + "&path=" + pathChain
+	if courseID > 0 {
+		u += "&course=" + itoa(int64(courseID))
+	}
+	if stageID > 0 {
+		u += "&stage=" + itoa(stageID)
+	}
+	if msg != "" {
+		u += "&msg=" + urlMsg(msg)
+	}
+	return u
 }
 
 const maxRecursiveFiles = 300

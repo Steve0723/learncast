@@ -32,8 +32,13 @@ c.txt
 
 # 本地临时构建产物、进程日志
 .tmp-lc.exe
+.tmp-lc.exe~
 .tmp-server.log
 .tmp-server.err.log
+
+# 本地验证用的临时脚本、截图、浏览器配置
+.tmp*
+.shot-*.png
 
 # 编辑器 / 助手缓存
 .codebuddy/

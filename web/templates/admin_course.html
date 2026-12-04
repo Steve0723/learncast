@@ -6,7 +6,9 @@
     <div>
       <a class="back-link" href="/admin">← 返回课程列表</a>
       <h1 style="margin-top:8px">{{.Course.Title}}</h1>
-      <p class="subtitle">{{.Course.LessonCount}} 个小节 · 总时长 {{fmtDuration .Course.TotalSec}}</p>
+      <p class="subtitle">
+        {{if .Stages}}{{len .Stages}} 个阶段 · {{end}}{{.Course.LessonCount}} 个小节 · 总时长 {{fmtDuration .Course.TotalSec}}
+      </p>
     </div>
     <div class="head-actions">
       <input type="file" id="coverInput" accept="image/*" style="display:none">
@@ -17,31 +19,14 @@
 
   {{if .Message}}<div class="notice">{{.Message}}</div>{{end}}
 
-  <div class="dropzone" id="dropzone" data-course-id="{{.Course.ID}}">
-    <div class="dropzone-title">把视频文件拖到这里，或点击选择</div>
-    <div class="dropzone-hint">支持 mp4 / mkv / mov / avi / webm / flv / wmv，上传后自动转码，可多选</div>
-    <input type="file" id="fileInput" multiple accept="video/*,.mkv,.avi,.flv,.wmv,.ts,.m2ts" style="display:none">
-  </div>
-  <div class="upload-list" id="uploadList"></div>
-
-  <details class="import-box">
-    <summary>
-      <span class="import-title">从网盘 / 直链导入</span>
-      <span class="import-hint">粘贴视频地址，服务器自己拉取、转码，不用先下载到本机</span>
-    </summary>
-    <form method="post" action="/admin/courses/{{.Course.ID}}/import" class="import-form">
-      <textarea class="textarea" name="urls" rows="5" placeholder="每行一个地址，例如：
-https://alist.example.com/d/课程/第01讲.mp4?sign=xxx
-第02讲|https://alist.example.com/d/课程/第02讲.mkv?sign=xxx"></textarea>
-      <div class="import-actions">
-        <div class="import-tip">
-          支持「标题|地址」格式自定义小节名称。夸克 / 115 / 百度网盘没有公开下载接口，
-          可用 alist 挂载后复制直链，地址同样填在这里。
-        </div>
-        <button class="btn btn-primary" type="submit">开始导入</button>
-      </div>
+  <div class="stage-create">
+    <form method="post" action="/admin/stages" class="stage-create-form">
+      <input type="hidden" name="course_id" value="{{.Course.ID}}">
+      <input class="input input-sm" name="title" placeholder="新建阶段，例如：第一阶段 · 入门" required maxlength="60">
+      <button class="btn btn-sm btn-primary" type="submit">添加阶段</button>
     </form>
-  </details>
+    <span class="stage-create-hint">阶段用来给课程分组，观看页会按阶段折叠显示；视频上传到哪个阶段就归属哪个阶段</span>
+  </div>
 
   {{if .Lessons}}
   <form id="batchForm" method="post" action="/admin/lessons/batch" style="display:none">
@@ -65,97 +50,193 @@ https://alist.example.com/d/课程/第01讲.mp4?sign=xxx
               data-confirm-selection="确定删除选中的 {n} 个任务？视频文件会一并删除。">删除</button>
     </div>
   </div>
-
-  <div class="panel table-wrap">
-    <table class="table table-lessons">
-      <thead>
-        <tr>
-          <th style="width:38px"></th>
-          <th style="width:44px">#</th>
-          <th>标题</th>
-          <th style="width:112px">状态</th>
-          <th style="width:78px">时长</th>
-          <th style="width:96px">大小</th>
-          <th style="width:210px;text-align:right">操作</th>
-        </tr>
-      </thead>
-      <tbody>
-        {{range $i, $l := .Lessons}}
-        <tr>
-          <td>
-            <input type="checkbox" class="lesson-check checkbox" name="ids" value="{{$l.ID}}" form="batchForm">
-          </td>
-          <td class="num">{{add $i 1}}</td>
-          <td>
-            <form method="post" action="/admin/lessons/{{$l.ID}}/rename" class="rename-form">
-              <input class="input input-sm" name="title" value="{{$l.Title}}">
-              <button class="btn btn-sm btn-ghost" type="submit" title="保存标题">保存</button>
-            </form>
-            {{if $l.SourceName}}<div class="cell-sub">{{$l.SourceName}}</div>{{end}}
-            {{if eq $l.Status "failed"}}<div class="cell-sub" style="color:var(--danger)">{{$l.ErrMsg}}</div>{{end}}
-            {{if eq $l.Status "paused"}}<div class="cell-sub">已下载的部分保留，恢复后接着下</div>{{end}}
-          </td>
-          <td>
-            <span class="badge badge-{{$l.Status}}{{if or (eq $l.Status "processing") (eq $l.Status "downloading")}} pulse{{end}}">{{statusText $l.Status}}</span>
-            {{if eq $l.Status "downloading"}}
-              {{if gt $l.BytesTotal 0}}
-                <div class="dl-track"><span style="width:{{pct64 $l.BytesDone $l.BytesTotal}}%"></span></div>
-                <div class="cell-sub">{{pct64 $l.BytesDone $l.BytesTotal}}% · {{fmtSize $l.BytesDone}}</div>
-              {{else if gt $l.BytesDone 0}}
-                <div class="cell-sub">{{fmtSize $l.BytesDone}}</div>
-              {{end}}
-            {{end}}
-          </td>
-          <td class="num">{{if gt $l.Duration 0.0}}{{fmtDuration $l.Duration}}{{else}}-{{end}}</td>
-          <td class="num">{{fmtSize $l.SizeBytes}}</td>
-          <td>
-            <div class="row-actions">
-              <form method="post" action="/admin/lessons/{{$l.ID}}/move?dir=up">
-                <button class="icon-action" type="submit" title="上移" aria-label="上移">
-                  <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 19V5"/><path d="M5 12l7-7 7 7"/></svg>
-                </button>
-              </form>
-              <form method="post" action="/admin/lessons/{{$l.ID}}/move?dir=down">
-                <button class="icon-action" type="submit" title="下移" aria-label="下移">
-                  <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 5v14"/><path d="M19 12l-7 7-7-7"/></svg>
-                </button>
-              </form>
-              {{if eq $l.Status "paused"}}
-              <form method="post" action="/admin/lessons/batch">
-                <input type="hidden" name="course_id" value="{{$.Course.ID}}">
-                <input type="hidden" name="ids" value="{{$l.ID}}">
-                <button class="btn btn-sm" type="submit" name="action" value="resume">恢复</button>
-              </form>
-              {{else if or (eq $l.Status "queued") (eq $l.Status "downloading") (eq $l.Status "pending")}}
-              <form method="post" action="/admin/lessons/batch">
-                <input type="hidden" name="course_id" value="{{$.Course.ID}}">
-                <input type="hidden" name="ids" value="{{$l.ID}}">
-                <button class="btn btn-sm btn-ghost" type="submit" name="action" value="pause">暂停</button>
-              </form>
-              {{end}}
-              {{if eq $l.Status "failed"}}
-              <form method="post" action="/admin/lessons/{{$l.ID}}/retry">
-                <button class="btn btn-sm" type="submit">重试</button>
-              </form>
-              {{end}}
-              <form method="post" action="/admin/lessons/{{$l.ID}}/delete" data-confirm="确定删除「{{$l.Title}}」？视频文件会一并删除。">
-                <button class="icon-action icon-action-danger" type="submit" title="删除" aria-label="删除">
-                  <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 6h18"/><path d="M8 6V4h8v2"/><path d="M19 6l-1 14H6L5 6"/><path d="M10 11v6M14 11v6"/></svg>
-                </button>
-              </form>
-            </div>
-          </td>
-        </tr>
-        {{end}}
-      </tbody>
-    </table>
-  </div>
-  {{else}}
-  <div class="empty" style="margin-top:26px">
-    <h3>还没有小节</h3>
-    <p>把视频拖到上面的区域，上传后会自动转码并生成封面。</p>
-  </div>
   {{end}}
+
+  <div class="stage-list" data-stage-list data-course-id="{{.Course.ID}}">
+  {{range $i, $g := .Groups}}
+  <section class="stage-card{{if not $g.IsStage}} stage-card-rest{{end}}"
+           {{if $g.IsStage}}data-sortable{{end}}
+           data-upload-zone data-course-id="{{$.Course.ID}}" data-stage-id="{{$g.ID}}">
+    <div class="stage-head">
+      <div class="stage-title-wrap">
+        {{if $g.IsStage}}
+        <button class="drag-handle" type="button" data-drag-handle title="按住拖动，调整阶段顺序" aria-label="拖动排序">
+          <svg width="14" height="14" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
+            <circle cx="9" cy="6" r="1.5"/><circle cx="15" cy="6" r="1.5"/>
+            <circle cx="9" cy="12" r="1.5"/><circle cx="15" cy="12" r="1.5"/>
+            <circle cx="9" cy="18" r="1.5"/><circle cx="15" cy="18" r="1.5"/>
+          </svg>
+        </button>
+        <span class="stage-index">{{add $i 1}}</span>
+        {{end}}
+        {{if $g.IsStage}}
+        <h2 class="stage-title stage-title-edit" data-stage-title
+            data-rename-url="/admin/stages/{{$g.ID}}/rename"
+            title="点击直接修改阶段名称">{{$g.Title}}</h2>
+        {{else}}
+        <h2 class="stage-title">{{$g.Title}}</h2>
+        {{end}}
+        <span class="stage-count">
+          {{len $g.Lessons}} 个视频{{if and $g.IsStage $g.Ready}} · 可播放 {{$g.Ready}}{{end}}{{if $g.Busy}} · 处理中 {{$g.Busy}}{{end}}{{if $g.Failed}} · <span class="stage-fail">{{$g.Failed}} 失败</span>{{end}}
+        </span>
+      </div>
+      <div class="stage-tools">
+        <button class="btn btn-sm btn-primary" type="button" data-upload-trigger>上传视频</button>
+        <a class="btn btn-sm" href="/admin/pan?course={{$.Course.ID}}&stage={{$g.ID}}" title="到网盘里挑视频，直接导入到这个阶段">网盘导入</a>
+        <details class="tool-drop">
+          <summary class="btn btn-sm btn-ghost">直链导入</summary>
+          <div class="tool-drop-body">
+            <form method="post" action="/admin/courses/{{$.Course.ID}}/import" class="import-form">
+              <input type="hidden" name="stage_id" value="{{$g.ID}}">
+              <textarea class="textarea" name="urls" rows="4" placeholder="每行一个地址，例如：
+https://alist.example.com/d/课程/第01讲.mp4?sign=xxx
+第02讲|https://alist.example.com/d/课程/第02讲.mkv?sign=xxx"></textarea>
+              <div class="import-actions">
+                <div class="import-tip">支持「标题|地址」格式自定义名称。网盘可用 alist 挂载后复制直链。</div>
+                <button class="btn btn-primary btn-sm" type="submit">开始导入</button>
+              </div>
+            </form>
+          </div>
+        </details>
+        {{if $g.IsStage}}
+        <details class="tool-drop tool-drop-right">
+          <summary class="btn btn-sm btn-ghost">阶段设置</summary>
+          <div class="tool-drop-body">
+            <form method="post" action="/admin/stages/{{$g.ID}}/rename" class="stage-rename">
+              <label class="label">阶段名称</label>
+              <div class="stage-rename-row">
+                <input class="input input-sm" name="title" value="{{$g.Title}}" required maxlength="60">
+                <button class="btn btn-sm" type="submit">保存</button>
+              </div>
+            </form>
+            <p class="panel-sub" style="margin:0">调整顺序：拖动卡片左上角的手柄即可</p>
+            <form method="post" action="/admin/stages/{{$g.ID}}/delete"
+                  data-confirm="删除阶段「{{$g.Title}}」？里面的 {{len $g.Lessons}} 个视频会退回「未分阶段」，视频文件不会删除。">
+              <button class="btn btn-sm btn-danger" type="submit">删除这个阶段</button>
+            </form>
+          </div>
+        </details>
+        {{end}}
+      </div>
+    </div>
+
+    <input type="file" multiple accept="video/*,.mkv,.avi,.flv,.wmv,.ts,.m2ts" hidden>
+    <div class="upload-list"></div>
+
+    {{if $g.Lessons}}
+    <div class="table-wrap">
+      <table class="table table-lessons">
+        <thead>
+          <tr>
+            <th style="width:38px"></th>
+            <th style="width:44px">#</th>
+            <th>标题</th>
+            <th style="width:112px">状态</th>
+            <th style="width:78px">时长</th>
+            <th style="width:96px">大小</th>
+            <th style="width:200px;text-align:right">操作</th>
+          </tr>
+        </thead>
+        <tbody>
+          {{range $l := $g.Lessons}}
+          <tr>
+            <td>
+              <input type="checkbox" class="lesson-check checkbox" name="ids" value="{{$l.ID}}" form="batchForm">
+            </td>
+            <td class="num">{{$l.Index}}</td>
+            <td>
+              <form method="post" action="/admin/lessons/{{$l.ID}}/rename" class="rename-form">
+                <input class="input input-sm" name="title" value="{{$l.Title}}">
+                <button class="btn btn-sm btn-ghost" type="submit" title="保存标题">保存</button>
+              </form>
+              <div class="lesson-meta">
+                {{if $l.SourceName}}<span class="lesson-src">{{$l.SourceName}}</span>{{end}}
+                <form method="post" action="/admin/lessons/{{$l.ID}}/stage" class="stage-move">
+                  <select name="stage_id" class="select select-xs" onchange="this.form.submit()" title="移动到其它阶段">
+                    <option value="0" {{if eq $l.StageID 0}}selected{{end}}>未分阶段</option>
+                    {{range $.Stages}}
+                    <option value="{{.ID}}" {{if eq .ID $l.StageID}}selected{{end}}>{{.Title}}</option>
+                    {{end}}
+                  </select>
+                </form>
+              </div>
+              {{if eq $l.Status "failed"}}<div class="cell-sub" style="color:var(--danger)">{{$l.ErrMsg}}</div>{{end}}
+              {{if eq $l.Status "paused"}}<div class="cell-sub">已下载的部分保留，恢复后接着下</div>{{end}}
+            </td>
+            <td>
+              <span class="badge badge-{{$l.Status}}{{if or (eq $l.Status "processing") (eq $l.Status "downloading")}} pulse{{end}}">{{statusText $l.Status}}</span>
+              {{if eq $l.Status "downloading"}}
+                {{if gt $l.BytesTotal 0}}
+                  <div class="dl-track"><span style="width:{{pct64 $l.BytesDone $l.BytesTotal}}%"></span></div>
+                  <div class="cell-sub">{{pct64 $l.BytesDone $l.BytesTotal}}% · {{fmtSize $l.BytesDone}}</div>
+                {{else if gt $l.BytesDone 0}}
+                  <div class="cell-sub">{{fmtSize $l.BytesDone}}</div>
+                {{end}}
+              {{end}}
+            </td>
+            <td class="num">{{if gt $l.Duration 0.0}}{{fmtDuration $l.Duration}}{{else}}-{{end}}</td>
+            <td class="num">{{fmtSize $l.SizeBytes}}</td>
+            <td>
+              <div class="row-actions">
+                <form method="post" action="/admin/lessons/{{$l.ID}}/move?dir=up">
+                  <button class="icon-action" type="submit" title="上移" aria-label="上移">
+                    <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 19V5"/><path d="M5 12l7-7 7 7"/></svg>
+                  </button>
+                </form>
+                <form method="post" action="/admin/lessons/{{$l.ID}}/move?dir=down">
+                  <button class="icon-action" type="submit" title="下移" aria-label="下移">
+                    <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 5v14"/><path d="M19 12l-7 7-7-7"/></svg>
+                  </button>
+                </form>
+                {{if eq $l.Status "paused"}}
+                <form method="post" action="/admin/lessons/batch">
+                  <input type="hidden" name="course_id" value="{{$.Course.ID}}">
+                  <input type="hidden" name="ids" value="{{$l.ID}}">
+                  <button class="btn btn-sm" type="submit" name="action" value="resume">恢复</button>
+                </form>
+                {{else if or (eq $l.Status "queued") (eq $l.Status "downloading") (eq $l.Status "pending")}}
+                <form method="post" action="/admin/lessons/batch">
+                  <input type="hidden" name="course_id" value="{{$.Course.ID}}">
+                  <input type="hidden" name="ids" value="{{$l.ID}}">
+                  <button class="btn btn-sm btn-ghost" type="submit" name="action" value="pause">暂停</button>
+                </form>
+                {{end}}
+                {{if eq $l.Status "failed"}}
+                <form method="post" action="/admin/lessons/{{$l.ID}}/retry">
+                  <button class="btn btn-sm" type="submit">重试</button>
+                </form>
+                {{end}}
+                <form method="post" action="/admin/lessons/{{$l.ID}}/delete" data-confirm="确定删除「{{$l.Title}}」？视频文件会一并删除。">
+                  <button class="icon-action icon-action-danger" type="submit" title="删除" aria-label="删除">
+                    <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 6h18"/><path d="M8 6V4h8v2"/><path d="M19 6l-1 14H6L5 6"/><path d="M10 11v6M14 11v6"/></svg>
+                  </button>
+                </form>
+              </div>
+            </td>
+          </tr>
+          {{end}}
+        </tbody>
+      </table>
+    </div>
+    {{else}}
+    <div class="stage-empty">
+      <div class="stage-empty-icon">
+        <svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round">
+          <path d="M4 7a2 2 0 0 1 2-2h4l2 2.5h6a2 2 0 0 1 2 2V17a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2z"/>
+          <path d="M12 11.5v4"/><path d="M10 13.5 12 15.5l2-2"/>
+        </svg>
+      </div>
+      <div class="stage-empty-title">这个阶段还没有视频</div>
+      <div class="stage-empty-text">选文件上传，或直接把视频拖到这张卡片上；也可以从网盘导入</div>
+      <div class="stage-empty-actions">
+        <button class="btn btn-sm btn-primary" type="button" data-upload-trigger>上传视频</button>
+        <a class="btn btn-sm" href="/admin/pan?course={{$.Course.ID}}&stage={{$g.ID}}">网盘导入</a>
+      </div>
+    </div>
+    {{end}}
+  </section>
+  {{end}}
+  </div>
 </main>
 
 <script>

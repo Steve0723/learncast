@@ -40,6 +40,7 @@
         <div class="card-title">{{.Title}}</div>
         <div class="card-meta">
           <span>{{.LessonCount}} 节</span>
+          {{if gt .StageCount 0}}<span class="card-meta-stage">{{.StageCount}} 个阶段</span>{{end}}
           {{if gt .DoneCount 0}}<span class="card-meta-done">已完成 {{.DoneCount}} 节</span>{{end}}
           {{if gt .Pct 0}}<span class="card-meta-pct">{{.Pct}}%</span>{{end}}
         </div>
