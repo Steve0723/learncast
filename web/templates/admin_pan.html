@@ -1,0 +1,166 @@
+{{define "admin_pan.html"}}
+{{template "head" .}}
+{{template "nav" .}}
+<main class="page">
+  <div class="page-head">
+    <div>
+      <a href="/admin" style="font-size:13px;color:var(--text-dim)">← 返回课程列表</a>
+      <h1 style="margin-top:8px">网盘</h1>
+      <p class="subtitle">在站内浏览网盘文件，选中后直接下载到服务器</p>
+    </div>
+  </div>
+
+  {{if .Message}}<div class="notice">{{.Message}}</div>{{end}}
+
+  <div class="pan-tabs">
+    {{range .Providers}}
+    <a class="pan-tab{{if eq .Key $.Provider}} on{{end}}" href="/admin/pan?provider={{.Key}}{{if $.CourseID}}&course={{$.CourseID}}{{end}}">
+      {{.Label}}
+    </a>
+    {{end}}
+  </div>
+
+  <details class="import-box" {{if not .HasCookie}}open{{end}}>
+    <summary>
+      <span class="import-title">{{if eq .Provider "openlist"}}OpenList 连接{{else}}{{.ProviderZh}} Cookie{{end}}</span>
+      {{if .HasCookie}}
+        <span class="badge badge-ready">已配置</span>
+      {{else}}
+        <span class="badge badge-failed">未配置</span>
+      {{end}}
+    </summary>
+
+    {{if eq .Provider "openlist"}}
+    <form method="post" action="/admin/pan/cookie" class="import-form">
+      <input type="hidden" name="provider" value="openlist">
+      <div class="inline-form">
+        <div style="flex:2;min-width:230px">
+          <label class="label" for="ol_url">OpenList 地址</label>
+          <input class="input" id="ol_url" name="ol_url" value="{{.OLUrl}}" placeholder="http://127.0.0.1:5244">
+        </div>
+        <div style="flex:1;min-width:140px">
+          <label class="label" for="ol_user">用户名</label>
+          <input class="input" id="ol_user" name="ol_user" value="{{.OLUser}}" placeholder="admin">
+        </div>
+        <div style="flex:1;min-width:140px">
+          <label class="label" for="ol_password">密码</label>
+          <input class="input" id="ol_password" name="ol_password" type="password"
+                 placeholder="{{if .HasCookie}}留空则不修改{{else}}登录密码{{end}}">
+        </div>
+        <button class="btn btn-primary" type="submit">验证并保存</button>
+      </div>
+      <div class="import-tip" style="margin-top:12px">
+        填 OpenList 的网页访问地址和管理员账号。保存前会真实登录一次验证，成功后就能在这里浏览所有已挂载的网盘。
+      </div>
+    </form>
+    {{else}}
+    <form method="post" action="/admin/pan/cookie" class="import-form">
+      <input type="hidden" name="provider" value="{{.Provider}}">
+      <div class="field">
+        <label class="label" for="cookie">Cookie</label>
+        <textarea class="textarea" id="cookie" name="cookie" rows="3"
+          placeholder="粘贴从浏览器复制的完整 Cookie 字符串">{{.CookieMask}}</textarea>
+      </div>
+      <div class="import-actions">
+        <div class="import-tip">
+          获取方式：浏览器登录 {{.ProviderZh}} 网页版 → 按 F12 打开开发者工具 → 切到 Network →
+          刷新页面 → 点任意一个请求 → 在 Request Headers 里复制整行 Cookie。
+          Cookie 等同于账号密码，仅保存在本机数据库，不会外传。有效期通常几周到几个月，失效后重新粘贴即可。
+        </div>
+        <button class="btn btn-primary" type="submit">验证并保存</button>
+      </div>
+    </form>
+    {{end}}
+  </details>
+
+  {{if .LoadError}}
+    <div class="notice notice-error" style="margin-top:16px">{{.LoadError}}</div>
+  {{end}}
+
+  {{if and .HasCookie (not .LoadError)}}
+    <form method="post" action="/admin/pan/download" style="margin-top:16px">
+      <input type="hidden" name="provider" value="{{.Provider}}">
+      <input type="hidden" name="path" value="{{.PathChain}}">
+
+      <div class="pan-toolbar">
+        <div class="pan-crumb">
+          <a href="/admin/pan?provider={{.Provider}}{{if .CourseID}}&course={{.CourseID}}{{end}}">根目录</a>
+          {{if .PathChain}}<span class="sep">/</span><span>当前目录</span>{{end}}
+        </div>
+        <div style="flex:1"></div>
+        <select class="select" name="course_id" style="width:auto;min-width:180px">
+          <option value="">选择目标课程…</option>
+          {{$cur := .CourseID}}
+          {{range .Courses}}
+          <option value="{{.ID}}" {{if eq (printf "%d" .ID) $cur}}selected{{end}}>{{.Title}}</option>
+          {{end}}
+        </select>
+        <button class="btn" type="submit" formaction="/admin/pan/import-recursive"
+                onclick="return confirm('递归导入当前目录及其所有子目录里的视频（最多 300 个），确定继续？')"
+                title="不用逐个勾选，整个文件夹一次导入">导入本目录全部</button>
+        <button class="btn btn-primary" type="submit">加入下载队列</button>
+      </div>
+
+      <div class="panel" style="margin-top:12px">
+        {{if .PathChain}}
+        <a class="pan-item pan-up" href="/admin/pan?provider={{.Provider}}&path={{.ParentPath}}{{if .CourseID}}&course={{.CourseID}}{{end}}">
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M9 14l-4-4 4-4"/><path d="M5 10h9a5 5 0 0 1 0 10h-3"/>
+          </svg>
+          <span class="pan-name">返回上一级</span>
+        </a>
+        {{end}}
+
+        {{if .Entries}}
+          {{range .Entries}}
+            {{if .IsDir}}
+            <a class="pan-item" href="/admin/pan?provider={{$.Provider}}&path={{$.PathChain}}{{if $.PathChain}}/{{end}}{{.ID}}{{if $.CourseID}}&course={{$.CourseID}}{{end}}">
+              <svg class="pan-icon dir" width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round">
+                <path d="M3 7a2 2 0 0 1 2-2h4l2 2.5h8a2 2 0 0 1 2 2V17a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/>
+              </svg>
+              <span class="pan-name">{{.Name}}</span>
+            </a>
+            {{else}}
+            <label class="pan-item">
+              <input type="checkbox" name="file" value="{{.ID}}|{{.PickCode}}|{{.Name}}" class="pan-check">
+              <svg class="pan-icon file" width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round">
+                <path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8z"/>
+                <path d="M14 3v5h5"/>
+              </svg>
+              <span class="pan-name">{{.Name}}</span>
+              <span class="pan-size">{{fmtSize .Size}}</span>
+            </label>
+            {{end}}
+          {{end}}
+        {{else}}
+          <div class="empty" style="border:0;background:transparent">
+            <h3>这个目录是空的</h3>
+            <p>换一个目录，或者把视频上传到网盘后再来。</p>
+          </div>
+        {{end}}
+      </div>
+    </form>
+  {{end}}
+</main>
+
+<script>
+(function () {
+  var boxes = document.querySelectorAll('.pan-check');
+  if (!boxes.length) return;
+  // 在工具栏插一个全选
+  var bar = document.querySelector('.pan-toolbar');
+  if (!bar) return;
+  var label = document.createElement('label');
+  label.style.cssText = 'display:flex;align-items:center;gap:6px;font-size:13px;color:var(--text-dim);cursor:pointer';
+  var master = document.createElement('input');
+  master.type = 'checkbox';
+  label.appendChild(master);
+  label.appendChild(document.createTextNode('全选'));
+  bar.insertBefore(label, bar.querySelector('.select'));
+  master.addEventListener('change', function () {
+    boxes.forEach(function (b) { b.checked = master.checked; });
+  });
+})();
+</script>
+{{template "foot" .}}
+{{end}}

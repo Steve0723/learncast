@@ -1,0 +1,50 @@
+#!/usr/bin/env bash
+# 一键下载并部署教程站
+#
+#   curl -fsSL https://raw.githubusercontent.com/YOUR_GITHUB_USER/video-site/main/install.sh | bash
+#
+# 自定义安装目录：INSTALL_DIR=/opt/video-site bash install.sh
+
+set -euo pipefail
+
+REPO="YOUR_GITHUB_USER/video-site"
+BRANCH="main"
+DIR="${INSTALL_DIR:-video-site}"
+PORT="${PORT:-8080}"
+
+info() { printf '\033[36m%s\033[0m\n' "$*"; }
+warn() { printf '\033[33m%s\033[0m\n' "$*"; }
+die()  { printf '\033[31m%s\033[0m\n' "$*" >&2; exit 1; }
+
+command -v docker >/dev/null 2>&1 || die "没找到 docker，请先安装：https://docs.docker.com/get-docker/"
+docker compose version >/dev/null 2>&1 || die "没找到 docker compose 插件，请升级 Docker Desktop 或安装 compose 插件"
+
+if [ -d "$DIR" ] && [ -f "$DIR/docker-compose.yml" ]; then
+  info "目录 $DIR 已存在，直接使用"
+  cd "$DIR"
+else
+  info "下载项目到 ./$DIR …"
+  mkdir -p "$DIR"
+  curl -fsSL "https://github.com/$REPO/archive/refs/heads/$BRANCH.tar.gz" \
+    | tar -xz --strip-components=1 -C "$DIR" \
+    || die "下载失败，检查仓库地址是否正确、网络是否可达 GitHub"
+  cd "$DIR"
+fi
+
+mkdir -p data
+
+info "构建镜像并启动（首次会编译 Go 代码、拉取 ffmpeg，需要几分钟）…"
+if [ "$PORT" != "8080" ]; then
+  warn "注意：端口由 docker-compose.yml 控制，当前请求 $PORT，请自行修改 ports 配置"
+fi
+docker compose up -d --build
+
+info "部署完成"
+echo
+echo "  访问地址   http://localhost:8080"
+echo "  初始账号   admin@local / admin123   （登录后请立刻改密码）"
+echo "  数据目录   $(pwd)/data"
+echo
+echo "  查看日志   docker compose logs -f"
+echo "  停止服务   docker compose down"
+echo "  更新版本   docker compose up -d --build"

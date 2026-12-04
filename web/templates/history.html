@@ -1,0 +1,71 @@
+{{define "history.html"}}
+{{template "head" .}}
+{{template "nav" .}}
+<main class="page">
+  <div class="page-head">
+    <div>
+      <h1>观看历史</h1>
+      <p class="subtitle">
+        共 {{.Total}} 条记录{{if gt .Finished 0}} · 已看完 {{.Finished}} 节{{end}}
+      </p>
+    </div>
+    {{if gt .Total 0}}
+    <form method="post" action="/history/clear" data-confirm="确定清空全部观看记录？各小节的播放进度也会一并重置。" style="margin:0">
+      <button class="btn btn-danger" type="submit">清空记录</button>
+    </form>
+    {{end}}
+  </div>
+
+  {{if .Message}}<div class="notice">{{.Message}}</div>{{end}}
+
+  {{if .Items}}
+  <div class="panel">
+    {{range .Items}}
+    <div class="history-item">
+      <a class="history-thumb" href="/watch/{{.LessonID}}">
+        {{if .Poster}}
+          <img src="/poster/{{.Poster}}" alt="" loading="lazy">
+        {{else}}
+          <div class="history-thumb-empty"></div>
+        {{end}}
+        {{if .Completed}}<span class="history-done">已看完</span>{{end}}
+      </a>
+
+      <div class="history-main">
+        <a class="history-title" href="/watch/{{.LessonID}}">{{.LessonTitle}}</a>
+        <div class="history-sub">
+          <a href="/courses/{{.CourseID}}">{{.CourseTitle}}</a>
+          {{if .Completed}}
+            <span>· 已看完</span>
+          {{else if gt .Position 0.0}}
+            <span>· 看到 {{fmtDuration .Position}}{{if gt .Duration 0.0}} / {{fmtDuration .Duration}}{{end}}</span>
+          {{end}}
+        </div>
+        {{if and (not .Completed) (gt .Position 0.0) (gt .Duration 0.0)}}
+        <div class="history-bar"><span style="width:{{percent .Position .Duration}}%"></span></div>
+        {{end}}
+      </div>
+
+      <div class="history-side">
+        <span class="history-time">{{timeAgo .UpdatedAt}}</span>
+        <form method="post" action="/history/{{.LessonID}}/delete" style="margin:0">
+          <button class="history-del" type="submit" title="从历史中移除" aria-label="移除">
+            <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round">
+              <path d="M6 6l12 12M18 6L6 18"/>
+            </svg>
+          </button>
+        </form>
+      </div>
+    </div>
+    {{end}}
+  </div>
+  {{else}}
+  <div class="empty">
+    <h3>还没有观看记录</h3>
+    <p>打开任意一节课程开始播放，这里会自动记录你看到哪儿。</p>
+    <a class="btn btn-primary" href="/">去看课程</a>
+  </div>
+  {{end}}
+</main>
+{{template "foot" .}}
+{{end}}

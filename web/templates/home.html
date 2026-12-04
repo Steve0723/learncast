@@ -1,0 +1,62 @@
+{{define "home.html"}}
+{{template "head" .}}
+{{template "nav" .}}
+<main class="page">
+  <div class="page-head">
+    <div>
+      <h1>我的课程</h1>
+      <p class="subtitle">共 {{len .Courses}} 门课程</p>
+    </div>
+    {{if eq .CurrentUser.Role "admin"}}
+      <a class="btn btn-primary" href="/admin">进入后台</a>
+    {{end}}
+  </div>
+
+  {{if .Resume}}
+  <a class="resume" href="/watch/{{.Resume.ID}}">
+    <div class="resume-icon"></div>
+    <div class="resume-text">
+      <div class="resume-label">继续学习</div>
+      <div class="resume-title">{{if .ResumeCourse}}{{.ResumeCourse.Title}} · {{end}}{{.Resume.Title}}</div>
+    </div>
+    <span class="btn btn-sm">继续</span>
+  </a>
+  {{end}}
+
+  {{if .Courses}}
+  <div class="grid">
+    {{range .Courses}}
+    <a class="card" href="/courses/{{.ID}}">
+      <div class="card-cover">
+        {{if .Cover}}
+          <img src="/poster/{{.Cover}}" alt="{{.Title}}" loading="lazy">
+        {{else}}
+          <div class="card-cover-empty">暂无封面</div>
+        {{end}}
+      </div>
+      <div class="card-body">
+        <div class="card-title">{{.Title}}</div>
+        <div class="card-meta">
+          <span>{{.LessonCount}} 节</span>
+          {{if gt .TotalSec 0.0}}<span>{{fmtDuration .TotalSec}}</span>{{end}}
+          {{if gt .DoneCount 0}}<span>已完成 {{.DoneCount}} 节</span>{{end}}
+        </div>
+        {{if gt .LessonCount 0}}
+        <div class="card-progress"><span style="width:{{.Pct}}%"></span></div>
+        {{end}}
+      </div>
+    </a>
+    {{end}}
+  </div>
+  {{else}}
+  <div class="empty">
+    <h3>还没有课程</h3>
+    <p>先在后台创建课程，然后把本地视频拖进来即可。</p>
+    {{if eq .CurrentUser.Role "admin"}}
+      <a class="btn btn-primary" href="/admin">进入后台</a>
+    {{end}}
+  </div>
+  {{end}}
+</main>
+{{template "foot" .}}
+{{end}}

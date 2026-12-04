@@ -1,0 +1,75 @@
+{{define "admin_users.html"}}
+{{template "head" .}}
+{{template "nav" .}}
+<main class="page">
+  <div class="page-head">
+    <div>
+      <a href="/admin" style="font-size:13px;color:var(--text-dim)">← 返回课程列表</a>
+      <h1 style="margin-top:8px">账号管理</h1>
+      <p class="subtitle">给团队成员开通观看权限</p>
+    </div>
+  </div>
+
+  {{if .Message}}<div class="notice">{{.Message}}</div>{{end}}
+
+  <div class="panel" style="padding:20px;margin-bottom:24px">
+    <h2 style="margin-bottom:14px">新建账号</h2>
+    <form method="post" action="/admin/users">
+      <div class="inline-form">
+        <div style="flex:2;min-width:200px">
+          <label class="label" for="email">账号</label>
+          <input class="input" id="email" name="email" placeholder="someone@local" required>
+        </div>
+        <div style="flex:2;min-width:180px">
+          <label class="label" for="password">密码</label>
+          <input class="input" id="password" name="password" type="text" placeholder="至少 6 位" required>
+        </div>
+        <div style="min-width:130px">
+          <label class="label" for="role">角色</label>
+          <select class="select" id="role" name="role">
+            <option value="student">学员（只能观看）</option>
+            <option value="admin">管理员（可管理）</option>
+          </select>
+        </div>
+        <button class="btn btn-primary" type="submit">创建</button>
+      </div>
+    </form>
+  </div>
+
+  <div class="panel">
+    <table class="table">
+      <thead>
+        <tr>
+          <th style="width:50px">ID</th>
+          <th>账号</th>
+          <th style="width:120px">角色</th>
+          <th style="width:100px;text-align:right">操作</th>
+        </tr>
+      </thead>
+      <tbody>
+        {{range .Users}}
+        <tr>
+          <td class="num">{{.ID}}</td>
+          <td class="cell-title">{{.Email}}{{if eq .Email $.CurrentUser.Email}} <span class="cell-sub" style="display:inline">（你）</span>{{end}}</td>
+          <td>
+            {{if eq .Role "admin"}}
+              <span class="badge badge-processing">管理员</span>
+            {{else}}
+              <span class="badge badge-pending">学员</span>
+            {{end}}
+          </td>
+          <td>
+            <div class="row-actions">
+              <form method="post" action="/admin/users/{{.ID}}/delete" data-confirm="确定删除账号 {{.Email}}？" style="margin:0">
+                <button class="btn btn-sm btn-danger" type="submit">删除</button>
+              </form>
+            </div>
+          </td>
+        </tr>
+        {{end}}
+      </tbody>
+    </table>
+  </div>
+</main>
+{{template "foot" .}}
+{{end}}

@@ -1,0 +1,147 @@
+{{define "admin_course.html"}}
+{{template "head" .}}
+{{template "nav" .}}
+<main class="page">
+  <div class="page-head">
+    <div>
+      <a href="/admin" style="font-size:13px;color:var(--text-dim)">← 返回课程列表</a>
+      <h1 style="margin-top:8px">{{.Course.Title}}</h1>
+      <p class="subtitle">{{.Course.LessonCount}} 个小节 · 总时长 {{fmtDuration .Course.TotalSec}}</p>
+    </div>
+    <div style="display:flex;gap:8px;align-items:center">
+      <input type="file" id="coverInput" accept="image/*" style="display:none">
+      <button class="btn" type="button" id="coverBtn">设置封面</button>
+      <a class="btn" href="/courses/{{.Course.ID}}" target="_blank">预览</a>
+    </div>
+  </div>
+
+  {{if .Message}}<div class="notice">{{.Message}}</div>{{end}}
+
+  <div class="dropzone" id="dropzone" data-course-id="{{.Course.ID}}">
+    <div class="dropzone-title">把视频文件拖到这里，或点击选择</div>
+    <div class="dropzone-hint">支持 mp4 / mkv / mov / avi / webm / flv / wmv，上传后自动转码，可多选</div>
+    <input type="file" id="fileInput" multiple accept="video/*,.mkv,.avi,.flv,.wmv,.ts,.m2ts" style="display:none">
+  </div>
+  <div class="upload-list" id="uploadList"></div>
+
+  <details class="import-box">
+    <summary>
+      <span class="import-title">从网盘 / 直链导入</span>
+      <span class="import-hint">粘贴视频地址，服务器自己拉取、转码，不用先下载到本机</span>
+    </summary>
+    <form method="post" action="/admin/courses/{{.Course.ID}}/import" class="import-form">
+      <textarea class="textarea" name="urls" rows="5" placeholder="每行一个地址，例如：
+https://alist.example.com/d/课程/第01讲.mp4?sign=xxx
+第02讲|https://alist.example.com/d/课程/第02讲.mkv?sign=xxx"></textarea>
+      <div class="import-actions">
+        <div class="import-tip">
+          支持「标题|地址」格式自定义小节名称。夸克 / 115 / 百度网盘没有公开下载接口，
+          可用 alist 挂载后复制直链，地址同样填在这里。
+        </div>
+        <button class="btn btn-primary" type="submit">开始导入</button>
+      </div>
+    </form>
+  </details>
+
+  {{if .Lessons}}
+  <div class="panel" style="margin-top:26px">
+    <table class="table">
+      <thead>
+        <tr>
+          <th style="width:44px">#</th>
+          <th>标题</th>
+          <th style="width:112px">状态</th>
+          <th style="width:78px">时长</th>
+          <th style="width:82px">大小</th>
+          <th style="width:170px;text-align:right">操作</th>
+        </tr>
+      </thead>
+      <tbody>
+        {{range $i, $l := .Lessons}}
+        <tr>
+          <td class="num">{{add $i 1}}</td>
+          <td>
+            <form method="post" action="/admin/lessons/{{$l.ID}}/rename" style="display:flex;gap:6px;align-items:center;max-width:400px">
+              <input class="input" name="title" value="{{$l.Title}}" style="height:30px;font-size:13px;padding:0 9px;min-width:0">
+              <button class="btn btn-sm btn-ghost" type="submit" title="保存标题" style="flex:none">保存</button>
+            </form>
+            {{if $l.SourceName}}<div class="cell-sub">{{$l.SourceName}}</div>{{end}}
+            {{if eq $l.Status "failed"}}<div class="cell-sub" style="color:var(--danger)">{{$l.ErrMsg}}</div>{{end}}
+          </td>
+          <td>
+            <span class="badge badge-{{$l.Status}}{{if or (eq $l.Status "processing") (eq $l.Status "downloading")}} pulse{{end}}">{{statusText $l.Status}}</span>
+            {{if eq $l.Status "downloading"}}
+              {{if gt $l.BytesTotal 0}}
+                <div class="dl-track"><span style="width:{{pct64 $l.BytesDone $l.BytesTotal}}%"></span></div>
+                <div class="cell-sub">{{pct64 $l.BytesDone $l.BytesTotal}}% · {{fmtSize $l.BytesDone}}</div>
+              {{else if gt $l.BytesDone 0}}
+                <div class="cell-sub">{{fmtSize $l.BytesDone}}</div>
+              {{end}}
+            {{end}}
+          </td>
+          <td class="num">{{if gt $l.Duration 0.0}}{{fmtDuration $l.Duration}}{{else}}-{{end}}</td>
+          <td class="num">{{fmtSize $l.SizeBytes}}</td>
+          <td>
+            <div class="row-actions">
+              <form method="post" action="/admin/lessons/{{$l.ID}}/move?dir=up" style="margin:0">
+                <button class="btn btn-sm btn-ghost" type="submit" title="上移">↑</button>
+              </form>
+              <form method="post" action="/admin/lessons/{{$l.ID}}/move?dir=down" style="margin:0">
+                <button class="btn btn-sm btn-ghost" type="submit" title="下移">↓</button>
+              </form>
+              {{if eq $l.Status "failed"}}
+              <form method="post" action="/admin/lessons/{{$l.ID}}/retry" style="margin:0">
+                <button class="btn btn-sm" type="submit">重试</button>
+              </form>
+              {{end}}
+              <form method="post" action="/admin/lessons/{{$l.ID}}/delete" data-confirm="确定删除「{{$l.Title}}」？视频文件会一并删除。" style="margin:0">
+                <button class="btn btn-sm btn-danger" type="submit">删除</button>
+              </form>
+            </div>
+          </td>
+        </tr>
+        {{end}}
+      </tbody>
+    </table>
+  </div>
+  {{else}}
+  <div class="empty" style="margin-top:26px">
+    <h3>还没有小节</h3>
+    <p>把视频拖到上面的区域，上传后会自动转码并生成封面。</p>
+  </div>
+  {{end}}
+</main>
+
+<script>
+(function () {
+  var btn = document.getElementById('coverBtn');
+  var input = document.getElementById('coverInput');
+  if (!btn || !input) return;
+  btn.addEventListener('click', function () { input.click(); });
+  input.addEventListener('change', function () {
+    var file = input.files[0];
+    if (!file) return;
+    btn.disabled = true;
+    btn.textContent = '上传中…';
+    fetch('/admin/courses/{{.Course.ID}}/cover?filename=' + encodeURIComponent(file.name), {
+      method: 'POST',
+      body: file
+    }).then(function (r) { return r.json(); }).then(function (d) {
+      if (d.ok) {
+        location.reload();
+      } else {
+        alert(d.error || '上传失败');
+        btn.disabled = false;
+        btn.textContent = '设置封面';
+      }
+    }).catch(function () {
+      alert('上传失败');
+      btn.disabled = false;
+      btn.textContent = '设置封面';
+    });
+    input.value = '';
+  });
+})();
+</script>
+{{template "foot" .}}
+{{end}}

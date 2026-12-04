@@ -1,0 +1,21 @@
+# 编译产物
+video-site.exe
+video-site.exe~
+video-site
+video-site-linux
+
+# 运行时数据（数据库和视频不入库）
+data/
+
+# 本地 ffmpeg（200MB，不进仓库）
+bin/
+
+# 测试临时文件
+testdata/
+cookies.txt
+urls.txt
+c.txt
+
+*.part
+*.log
+.DS_Store

@@ -1,0 +1,18 @@
+# 数据和二进制不进构建上下文
+data/
+bin/
+testdata/
+*.exe
+*.exe~
+*.log
+
+# 版本控制与文档
+.git/
+.github/
+README.md
+*.md
+
+# 本地临时文件
+cookies.txt
+urls.txt
+c.txt

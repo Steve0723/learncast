@@ -1,0 +1,103 @@
+{{define "watch.html"}}
+{{template "head" .}}
+{{template "nav" .}}
+<div class="watch-layout">
+  <div>
+    <div class="player-shell">
+      {{if eq .Lesson.Status "ready"}}
+        <video id="player" controls playsinline preload="metadata"
+               data-lesson-id="{{.Lesson.ID}}"
+               data-resume-at="{{.ResumeAt}}"
+               data-duration="{{.Lesson.Duration}}"
+               {{if .Lesson.PosterFile}}poster="/poster/{{.Lesson.PosterFile}}"{{end}}>
+          <source src="/stream/{{.Lesson.ID}}" type="video/mp4">
+          你的浏览器不支持 HTML5 视频播放。
+        </video>
+      {{else}}
+        <div style="aspect-ratio:16/9;display:grid;place-items:center;color:#8b8b9a;font-size:14px;text-align:center;padding:24px">
+          {{if eq .Lesson.Status "failed"}}
+            转码失败{{if .Lesson.ErrMsg}}：{{.Lesson.ErrMsg}}{{end}}
+          {{else}}
+            {{statusText .Lesson.Status}}，请稍候刷新…
+          {{end}}
+        </div>
+      {{end}}
+
+      <div class="player-bar">
+        <div class="speed-group" id="speedGroup">
+          <button class="speed-btn" type="button" data-speed="0.75">0.75x</button>
+          <button class="speed-btn on" type="button" data-speed="1">1x</button>
+          <button class="speed-btn" type="button" data-speed="1.25">1.25x</button>
+          <button class="speed-btn" type="button" data-speed="1.5">1.5x</button>
+          <button class="speed-btn" type="button" data-speed="2">2x</button>
+        </div>
+        {{if eq .Lesson.Status "ready"}}
+        <a class="btn btn-sm btn-ghost" href="/download/{{.Lesson.ID}}" title="下载到本地">
+          <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M12 3v12"/><path d="M7 11l5 5 5-5"/><path d="M4 21h16"/>
+          </svg>
+          下载
+        </a>
+        {{end}}
+        <div class="spacer"></div>
+        {{if .PrevID}}<a class="btn btn-sm btn-ghost" href="/watch/{{.PrevID}}">上一节</a>{{end}}
+        {{if .NextID}}
+          <a class="btn btn-sm" id="nextLessonBtn" data-href="/watch/{{.NextID}}" href="/watch/{{.NextID}}">下一节</a>
+        {{end}}
+      </div>
+    </div>
+
+    <div class="lesson-head">
+      <h1 class="lesson-title">{{.Lesson.Title}}</h1>
+      <div class="lesson-sub">
+        <span>{{.Course.Title}}</span>
+        {{if gt .Lesson.Duration 0.0}}<span>时长 {{fmtDuration .Lesson.Duration}}</span>{{end}}
+        {{if gt .Lesson.SizeBytes 0}}<span>{{fmtSize .Lesson.SizeBytes}}</span>{{end}}
+        <span>快捷键：空格 播放 / ←→ 快进退 / F 全屏</span>
+      </div>
+    </div>
+
+    {{if .Course.Description}}
+    <div class="lesson-desc">{{.Course.Description}}</div>
+    {{end}}
+  </div>
+
+  <aside class="sidebar">
+    <div class="sidebar-head">
+      <div class="sidebar-title">{{.Course.Title}}</div>
+      <div class="sidebar-meta">{{.TotalCount}} 节 · 已完成 {{.DoneCount}} 节</div>
+    </div>
+    <div class="sidebar-list">
+      {{range $i, $l := .Lessons}}
+      <div class="chapter{{if $l.Active}} active{{end}}{{if ne $l.Status "ready"}} locked{{end}}">
+        <a class="chapter-link" href="/watch/{{$l.ID}}">
+          <div class="chapter-num">{{add $i 1}}</div>
+          <div class="chapter-main">
+            <div class="chapter-title">{{$l.Title}}</div>
+            <div class="chapter-info">
+              {{if $l.Completed}}<span class="chip-done"></span>{{end}}
+              {{if eq $l.Status "ready"}}
+                <span>{{fmtDuration $l.Duration}}</span>
+              {{else}}
+                <span>{{statusText $l.Status}}</span>
+              {{end}}
+            </div>
+            {{if and (gt $l.Percent 0) (lt $l.Percent 100)}}
+            <div class="chapter-bar"><span style="width:{{$l.Percent}}%"></span></div>
+            {{end}}
+          </div>
+        </a>
+        {{if eq $l.Status "ready"}}
+        <a class="chapter-dl" href="/download/{{$l.ID}}" title="下载到本地" aria-label="下载 {{$l.Title}}">
+          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M12 3v12"/><path d="M7 11l5 5 5-5"/><path d="M4 21h16"/>
+          </svg>
+        </a>
+        {{end}}
+      </div>
+      {{end}}
+    </div>
+  </aside>
+</div>
+{{template "foot" .}}
+{{end}}

@@ -1,0 +1,85 @@
+{{define "admin.html"}}
+{{template "head" .}}
+{{template "nav" .}}
+<main class="page">
+  <div class="page-head">
+    <div>
+      <h1>后台管理</h1>
+      <p class="subtitle">课程、视频与账号管理</p>
+    </div>
+    <div style="display:flex;gap:8px">
+      <a class="btn" href="/admin/pan">网盘</a>
+      <a class="btn" href="/admin/users">账号管理</a>
+    </div>
+  </div>
+
+  {{if .Message}}<div class="notice">{{.Message}}</div>{{end}}
+
+  <div style="display:flex;gap:10px;margin-bottom:24px;flex-wrap:wrap">
+    <span class="badge badge-ready">可播放 {{.Ready}}</span>
+    <span class="badge badge-processing pulse">转码中 {{.Processing}}</span>
+    <span class="badge badge-pending">排队中 {{.Pending}}</span>
+    <span class="badge badge-downloading pulse">下载中 {{.Downloading}}</span>
+    <span class="badge badge-queued">待下载 {{.Queued}}</span>
+    <span class="badge badge-failed">失败 {{.Failed}}</span>
+  </div>
+
+  <div class="panel" style="padding:20px;margin-bottom:24px">
+    <h2 style="margin-bottom:14px">新建课程</h2>
+    <form method="post" action="/admin/courses">
+      <div class="inline-form">
+        <div style="flex:2;min-width:220px">
+          <label class="label" for="title">课程名称</label>
+          <input class="input" id="title" name="title" placeholder="例如：Go 语言入门" required>
+        </div>
+        <div style="flex:3;min-width:260px">
+          <label class="label" for="description">简介（可选）</label>
+          <input class="input" id="description" name="description" placeholder="一句话说明这门课">
+        </div>
+        <button class="btn btn-primary" type="submit">创建</button>
+      </div>
+    </form>
+  </div>
+
+  {{if .Courses}}
+  <div class="panel">
+    <table class="table">
+      <thead>
+        <tr>
+          <th style="width:44%">课程</th>
+          <th>小节数</th>
+          <th>总时长</th>
+          <th style="text-align:right">操作</th>
+        </tr>
+      </thead>
+      <tbody>
+        {{range .Courses}}
+        <tr>
+          <td>
+            <div class="cell-title">{{.Title}}</div>
+            {{if .Description}}<div class="cell-sub">{{.Description}}</div>{{end}}
+          </td>
+          <td class="num">{{.LessonCount}}</td>
+          <td class="num">{{if gt .TotalSec 0.0}}{{fmtDuration .TotalSec}}{{else}}-{{end}}</td>
+          <td>
+            <div class="row-actions">
+              <a class="btn btn-sm" href="/admin/courses/{{.ID}}">管理</a>
+              <form method="post" action="/admin/courses/{{.ID}}/delete" data-confirm="确定删除「{{.Title}}」及其全部视频文件？此操作不可恢复。" style="margin:0">
+                <button class="btn btn-sm btn-danger" type="submit">删除</button>
+              </form>
+            </div>
+          </td>
+        </tr>
+        {{end}}
+      </tbody>
+    </table>
+  </div>
+  {{else}}
+  <div class="empty">
+    <h3>还没有课程</h3>
+    <p>在上方创建第一门课程，然后上传视频。</p>
+  </div>
+  {{end}}
+</main>
+{{template "foot" .}}
+{{end}}

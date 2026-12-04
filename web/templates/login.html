@@ -1,0 +1,36 @@
+{{define "login.html"}}
+{{template "head" .}}
+<div class="auth-wrap">
+  <div class="auth-card">
+    <div class="auth-brand">
+      <span class="brand-mark"></span>
+      <div>
+        <div class="auth-title">教程站</div>
+        <div class="auth-sub">登录后观看全部课程</div>
+      </div>
+    </div>
+
+    {{if .Error}}<div class="notice notice-error">{{.Error}}</div>{{end}}
+
+    <form method="post" action="/login">
+      <input type="hidden" name="next" value="{{.Next}}">
+      <div class="field">
+        <label class="label" for="email">账号</label>
+        <input class="input" id="email" name="email" type="text" value="{{.Email}}"
+               placeholder="admin@local" autocomplete="username" autofocus required>
+      </div>
+      <div class="field">
+        <label class="label" for="password">密码</label>
+        <input class="input" id="password" name="password" type="password"
+               placeholder="请输入密码" autocomplete="current-password" required>
+      </div>
+      <button class="btn btn-primary" style="width:100%;height:40px;margin-top:8px" type="submit">登录</button>
+    </form>
+
+    <p style="font-size:12.5px;color:var(--text-faint);margin:20px 0 0;text-align:center">
+      初始账号 admin@local / admin123
+    </p>
+  </div>
+</div>
+{{template "foot" .}}
+{{end}}

@@ -1,0 +1,356 @@
+package server
+
+import (
+	"context"
+	"encoding/json"
+	"net/http"
+	"strings"
+	"time"
+
+	"videosite/internal/pan"
+)
+
+// handlePanPage 渲染网盘浏览页。
+//
+// 目录导航靠 query 参数里的 path 链（形如 0/fid1/fid2），
+// 服务端渲染，不依赖前端状态，刷新和前进后退都正常。
+func (s *Server) handlePanPage(w http.ResponseWriter, r *http.Request) {
+	q := r.URL.Query()
+	providerKey := q.Get("provider")
+	if providerKey == "" {
+		providerKey = "openlist"
+	}
+	pathChain := q.Get("path")
+	courseID := q.Get("course")
+
+	cookie, err := s.Store.PanCookie(providerKey)
+	hasCookie := err == nil && cookie != ""
+
+	var (
+		entries       []pan.Entry
+		loadErr       string
+		olURL, olUser string
+	)
+
+	if hasCookie {
+		if providerKey == "openlist" {
+			var cfg struct{ URL, Username, Password string }
+			if json.Unmarshal([]byte(cookie), &cfg) == nil {
+				olURL, olUser = cfg.URL, cfg.Username
+			}
+		}
+
+		provider, perr := pan.New(providerKey, cookie)
+		if perr != nil {
+			loadErr = perr.Error()
+		} else {
+			ctx, cancel := context.WithTimeout(r.Context(), 25*time.Second)
+			defer cancel()
+			entries, err = provider.List(ctx, lastSegment(pathChain))
+			if err != nil {
+				loadErr = err.Error()
+			}
+		}
+	}
+
+	courses, _ := s.Store.ListCourses()
+
+	s.render(w, r, "admin_pan.html", map[string]any{
+		"Title":      "网盘",
+		"Providers":  pan.Providers(),
+		"Provider":   providerKey,
+		"ProviderZh": providerLabel(providerKey),
+		"HasCookie":  hasCookie,
+		"CookieMask": maskCookie(cookie),
+		"OLUrl":      olURL,
+		"OLUser":     olUser,
+		"Entries":    entries,
+		"LoadError":  loadErr,
+		"PathChain":  pathChain,
+		"ParentPath": parentPath(pathChain),
+		"Courses":    courses,
+		"CourseID":   courseID,
+		"Message":    q.Get("msg"),
+	})
+}
+
+func (s *Server) handleSavePanCookie(w http.ResponseWriter, r *http.Request) {
+	if err := r.ParseForm(); err != nil {
+		s.renderError(w, r, http.StatusBadRequest, "参数错误")
+		return
+	}
+	providerKey := r.FormValue("provider")
+	credential := strings.TrimSpace(r.FormValue("cookie"))
+
+	// OpenList 是三段式配置，拼成 JSON 存
+	if providerKey == "openlist" {
+		baseURL := strings.TrimSpace(r.FormValue("ol_url"))
+		username := strings.TrimSpace(r.FormValue("ol_user"))
+		password := r.FormValue("ol_password")
+
+		if baseURL == "" {
+			s.Store.DeletePanCookie(providerKey)
+			http.Redirect(w, r, "/admin/pan?provider="+providerKey+"&msg="+urlMsg("已清除配置"), http.StatusSeeOther)
+			return
+		}
+
+		// 密码框留空表示沿用旧密码
+		if password == "" {
+			if old, err := s.Store.PanCookie(providerKey); err == nil {
+				var prev struct{ Password string }
+				if json.Unmarshal([]byte(old), &prev) == nil {
+					password = prev.Password
+				}
+			}
+		}
+
+		buf, err := json.Marshal(map[string]string{
+			"url":      baseURL,
+			"username": username,
+			"password": password,
+		})
+		if err != nil {
+			s.renderError(w, r, http.StatusInternalServerError, "保存失败")
+			return
+		}
+		credential = string(buf)
+	} else if credential == "" {
+		s.Store.DeletePanCookie(providerKey)
+		http.Redirect(w, r, "/admin/pan?provider="+providerKey+"&msg="+urlMsg("已清除 Cookie"), http.StatusSeeOther)
+		return
+	}
+
+	// 先验证再保存，避免存进去一个错的让人以为配好了
+	provider, err := pan.New(providerKey, credential)
+	if err != nil {
+		http.Redirect(w, r, "/admin/pan?provider="+providerKey+"&msg="+urlMsg(err.Error()), http.StatusSeeOther)
+		return
+	}
+
+	ctx, cancel := context.WithTimeout(r.Context(), 25*time.Second)
+	defer cancel()
+	if err := provider.Test(ctx); err != nil {
+		msg := "连接失败：" + err.Error()
+		http.Redirect(w, r, "/admin/pan?provider="+providerKey+"&msg="+urlMsg(msg), http.StatusSeeOther)
+		return
+	}
+
+	if err := s.Store.SavePanCookie(providerKey, credential); err != nil {
+		http.Redirect(w, r, "/admin/pan?provider="+providerKey+"&msg="+urlMsg("保存失败："+err.Error()), http.StatusSeeOther)
+		return
+	}
+
+	s.Log.Printf("[网盘] %s 配置已验证并保存", provider.Label())
+	http.Redirect(w, r, "/admin/pan?provider="+providerKey+"&msg="+urlMsg("连接成功，配置已保存"), http.StatusSeeOther)
+}
+
+// handlePanDownload 把勾选的文件加入下载队列。
+func (s *Server) handlePanDownload(w http.ResponseWriter, r *http.Request) {
+	if err := r.ParseForm(); err != nil {
+		s.renderError(w, r, http.StatusBadRequest, "参数错误")
+		return
+	}
+
+	providerKey := r.FormValue("provider")
+	courseID := parseIntDefault(r.FormValue("course_id"), 0)
+	pathChain := r.FormValue("path")
+
+	if courseID == 0 {
+		http.Redirect(w, r, "/admin/pan?provider="+providerKey+"&path="+pathChain+"&msg="+urlMsg("请先选择要导入的课程"), http.StatusSeeOther)
+		return
+	}
+	if _, err := s.Store.GetCourse(int64(courseID)); err != nil {
+		s.renderError(w, r, http.StatusNotFound, "课程不存在")
+		return
+	}
+
+	selected := r.Form["file"]
+	created := 0
+	for _, raw := range selected {
+		// 格式：文件ID|pickcode|文件名
+		parts := strings.SplitN(raw, "|", 3)
+		if len(parts) < 3 {
+			continue
+		}
+		fileID := strings.TrimSpace(parts[0])
+		pickCode := strings.TrimSpace(parts[1])
+		name := strings.TrimSpace(parts[2])
+		if fileID == "" || name == "" {
+			continue
+		}
+		title := strings.TrimSuffix(name, fileExt(name))
+		if _, err := s.Store.CreatePanLesson(int64(courseID), title, providerKey, fileID, pickCode); err != nil {
+			continue
+		}
+		created++
+	}
+
+	msg := "没有选中文件"
+	if created > 0 {
+		msg = "已加入下载队列 " + itoa(int64(created)) + " 个"
+		s.Log.Printf("[网盘] 课程 %d 新增 %d 个下载任务", courseID, created)
+	}
+
+	if created > 0 {
+		http.Redirect(w, r, "/admin/courses/"+itoa(int64(courseID))+"?msg="+urlMsg(msg), http.StatusSeeOther)
+		return
+	}
+	http.Redirect(w, r, "/admin/pan?provider="+providerKey+"&path="+pathChain+"&course="+itoa(int64(courseID))+"&msg="+urlMsg(msg), http.StatusSeeOther)
+}
+
+// handlePanRecursiveImport 把当前目录（含所有子目录）里的视频一次性加入队列。
+// 这是"导入整个文件夹"的入口，省得逐层点进去勾选。
+func (s *Server) handlePanRecursiveImport(w http.ResponseWriter, r *http.Request) {
+	if err := r.ParseForm(); err != nil {
+		s.renderError(w, r, http.StatusBadRequest, "参数错误")
+		return
+	}
+
+	providerKey := r.FormValue("provider")
+	courseID := parseIntDefault(r.FormValue("course_id"), 0)
+	rootPath := r.FormValue("path")
+
+	if courseID == 0 {
+		http.Redirect(w, r, "/admin/pan?provider="+providerKey+"&path="+rootPath+"&msg="+urlMsg("请先选择要导入的课程"), http.StatusSeeOther)
+		return
+	}
+	if _, err := s.Store.GetCourse(int64(courseID)); err != nil {
+		s.renderError(w, r, http.StatusNotFound, "课程不存在")
+		return
+	}
+
+	cookie, err := s.Store.PanCookie(providerKey)
+	if err != nil {
+		http.Redirect(w, r, "/admin/pan?provider="+providerKey+"&msg="+urlMsg("请先配置网盘"), http.StatusSeeOther)
+		return
+	}
+	provider, err := pan.New(providerKey, cookie)
+	if err != nil {
+		s.renderError(w, r, http.StatusBadRequest, err.Error())
+		return
+	}
+
+	// 递归可能比较慢，给足时间
+	ctx, cancel := context.WithTimeout(r.Context(), 120*time.Second)
+	defer cancel()
+
+	var files []pan.Entry
+	if err := collectVideos(ctx, provider, rootPath, 0, &files); err != nil && len(files) == 0 {
+		http.Redirect(w, r, "/admin/pan?provider="+providerKey+"&path="+rootPath+
+			"&msg="+urlMsg("遍历失败："+err.Error()), http.StatusSeeOther)
+		return
+	}
+
+	created := 0
+	for _, f := range files {
+		title := strings.TrimSuffix(f.Name, fileExt(f.Name))
+		if _, err := s.Store.CreatePanLesson(int64(courseID), title, providerKey, f.ID, f.PickCode); err != nil {
+			continue
+		}
+		created++
+	}
+
+	msg := "这个目录里没有找到视频文件"
+	if created > 0 {
+		msg = "已加入下载队列 " + itoa(int64(created)) + " 个视频"
+		if created >= maxRecursiveFiles {
+			msg += "（已达单次上限 " + itoa(int64(maxRecursiveFiles)) + " 个）"
+		}
+		s.Log.Printf("[网盘] 课程 %d 递归导入 %d 个视频", courseID, created)
+		http.Redirect(w, r, "/admin/courses/"+itoa(int64(courseID))+"?msg="+urlMsg(msg), http.StatusSeeOther)
+		return
+	}
+	http.Redirect(w, r, "/admin/pan?provider="+providerKey+"&path="+rootPath+
+		"&course="+itoa(int64(courseID))+"&msg="+urlMsg(msg), http.StatusSeeOther)
+}
+
+const maxRecursiveFiles = 300
+
+var videoExtSet = map[string]bool{
+	".mp4": true, ".m4v": true, ".mkv": true, ".mov": true,
+	".avi": true, ".webm": true, ".flv": true, ".wmv": true,
+	".ts": true, ".mpg": true, ".mpeg": true, ".m2ts": true,
+}
+
+func isVideoName(name string) bool {
+	return videoExtSet[strings.ToLower(fileExt(name))]
+}
+
+// collectVideos 深度优先遍历目录，收集视频文件。
+// 单个子目录出错不中断整体，避免一个坏目录毁掉整次导入。
+func collectVideos(ctx context.Context, p pan.Provider, dir string, depth int, out *[]pan.Entry) error {
+	if depth > 6 || len(*out) >= maxRecursiveFiles {
+		return nil
+	}
+
+	entries, err := p.List(ctx, dir)
+	if err != nil {
+		return err
+	}
+
+	for _, e := range entries {
+		if len(*out) >= maxRecursiveFiles {
+			return nil
+		}
+		if ctx.Err() != nil {
+			return ctx.Err()
+		}
+		if e.IsDir {
+			collectVideos(ctx, p, e.ID, depth+1, out)
+			continue
+		}
+		if isVideoName(e.Name) {
+			*out = append(*out, e)
+		}
+	}
+	return nil
+}
+
+func providerLabel(key string) string {
+	for _, p := range pan.Providers() {
+		if p.Key == key {
+			return p.Label
+		}
+	}
+	return key
+}
+
+// maskCookie 只露出开头一小段，避免整条 Cookie 显示在页面上。
+func maskCookie(cookie string) string {
+	if cookie == "" {
+		return ""
+	}
+	if len(cookie) <= 24 {
+		return cookie[:4] + "…"
+	}
+	return cookie[:24] + "…（共 " + itoa(int64(len(cookie))) + " 字符）"
+}
+
+func lastSegment(path string) string {
+	path = strings.Trim(path, "/")
+	if path == "" {
+		return ""
+	}
+	if i := strings.LastIndex(path, "/"); i >= 0 {
+		return path[i+1:]
+	}
+	return path
+}
+
+func parentPath(path string) string {
+	path = strings.Trim(path, "/")
+	if path == "" {
+		return ""
+	}
+	if i := strings.LastIndex(path, "/"); i >= 0 {
+		return path[:i]
+	}
+	return ""
+}
+
+func fileExt(name string) string {
+	if i := strings.LastIndex(name, "."); i >= 0 {
+		return name[i:]
+	}
+	return ""
+}
