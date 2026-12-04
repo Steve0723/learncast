@@ -1,0 +1,29 @@
+[Unit]
+Description=视频教程站
+Documentation=https://github.com/Steve0723/video-site
+After=network.target
+
+[Service]
+Type=simple
+# 建议单独建一个低权限账号跑，不要用 root
+#   sudo useradd -r -s /usr/sbin/nologin video
+User=video
+Group=video
+WorkingDirectory=/opt/video-site
+ExecStart=/opt/video-site/video-site -addr :8080 -data /opt/video-site/data
+Restart=always
+RestartSec=5
+
+# 转码很吃 CPU。如果这台机器还跑着别的服务，
+# 取消下面这行的注释，把它限制在 2 核以内。
+# CPUQuota=200%
+
+# 基础加固
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=full
+ProtectHome=true
+ReadWritePaths=/opt/video-site/data
+
+[Install]
+WantedBy=multi-user.target

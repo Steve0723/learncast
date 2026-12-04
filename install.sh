@@ -7,7 +7,7 @@
 
 set -euo pipefail
 
-REPO="YOUR_GITHUB_USER/video-site"
+REPO="Steve0723/video-site"
 BRANCH="main"
 DIR="${INSTALL_DIR:-video-site}"
 PORT="${PORT:-8080}"

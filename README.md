@@ -11,7 +11,7 @@ Go + SQLite 单文件部署，不需要数据库服务、不需要对象存储�
 一条命令搞定下载和启动：
 
 ```bash
-curl -fsSL https://raw.githubusercontent.com/YOUR_GITHUB_USER/video-site/main/install.sh | bash
+curl -fsSL https://raw.githubusercontent.com/Steve0723/video-site/main/install.sh | bash
 ```
 
 脚本会自动下载项目、构建镜像、启动服务。首次运行需要几分钟（编译 Go 代码 + 拉取 ffmpeg），之后启动是秒级的。
@@ -19,7 +19,7 @@ curl -fsSL https://raw.githubusercontent.com/YOUR_GITHUB_USER/video-site/main/in
 不想用脚本的话，手动三步也一样：
 
 ```bash
-git clone https://github.com/YOUR_GITHUB_USER/video-site.git
+git clone https://github.com/Steve0723/video-site.git
 cd video-site
 docker compose up -d
 ```
@@ -45,16 +45,59 @@ ports:
 
 ### 方式二：直接跑二进制（不用 Docker）
 
-需要本机有 Go 和 FFmpeg。
+适合内存紧张、或者已经有 systemd 统一管理服务的机器。二进制是静态编译的，不依赖任何运行时。
+
+**1. 准备依赖**
 
 ```bash
-go build -o video-site.exe .
-./video-site.exe -addr :8080
+# Debian / Ubuntu
+sudo apt update && sudo apt install -y ffmpeg git
+
+# CentOS / RHEL / Rocky
+sudo dnf install -y ffmpeg git
 ```
 
-Windows 也可以直接双击 `start.bat`。
+**2. 拉代码并编译**
 
-如果提示找不到 ffmpeg，把 `ffmpeg.exe` 和 `ffprobe.exe` 放到项目的 `bin/` 目录即可，程序会自动识别。
+```bash
+sudo mkdir -p /opt/video-site && sudo chown $USER /opt/video-site
+git clone https://github.com/Steve0723/video-site.git /opt/video-site
+cd /opt/video-site
+go build -trimpath -ldflags="-s -w" -o video-site .
+```
+
+没有 Go 环境的话，可以在别的机器上交叉编译好再传上去：
+
+```bash
+CGO_ENABLED=0 GOOS=linux GOARCH=amd64 go build -trimpath -ldflags="-s -w" -o video-site .
+scp video-site user@your-server:/opt/video-site/
+```
+
+**3. 先手动跑一次，确认能起来**
+
+```bash
+./video-site -addr :8080 -data ./data
+```
+
+看到「教程站已启动」和 FFmpeg 路径就说明正常，Ctrl+C 停掉。
+
+**4. 交给 systemd 常驻**
+
+```bash
+sudo useradd -r -s /usr/sbin/nologin video
+sudo chown -R video:video /opt/video-site
+
+sudo cp deploy/video-site.service /etc/systemd/system/
+sudo systemctl daemon-reload
+sudo systemctl enable --now video-site
+sudo systemctl status video-site
+```
+
+改端口或数据目录，编辑 `/etc/systemd/system/video-site.service` 里的 `ExecStart`，然后 `sudo systemctl restart video-site`。
+
+日志：`journalctl -u video-site -f`
+
+**关于转码占满 CPU**：视频转码会吃满所有核心。如果这台机器还跑着别的服务，把 service 文件里 `CPUQuota=200%` 的注释去掉，限制成 2 核。
 
 ### 首次登录
 
@@ -89,7 +132,7 @@ docker run -d --restart=always -p 5244:5244 \
   xhofe/alist:latest
 ```
 
-Windows 也可以直接下载 alist 的 exe 双击运行。
+Windows 也可以下载 alist 的二进制直接运行。
 
 打开 `http://localhost:5244`，进「管理 → 存储 → 添加」，选择你的网盘类型（夸克 / 115 / 百度 / 阿里云盘都支持），按提示填 Cookie 或授权。挂载成功后浏览文件，右键「复制链接」拿到直链，形如：
 
@@ -193,26 +236,60 @@ https://alist.example.com/d/课程/第01讲.mp4?sign=xxx
 
 ## 让同事也能访问
 
-服务默认监听所有网卡。同一局域网内的设备用你的内网 IP 访问即可：
+服务默认监听所有网卡。同一局域网内的设备用服务器的内网 IP 访问即可：
 
 ```bash
-ipconfig        # 找到 IPv4 地址，例如 192.168.1.20
+ip -4 addr show | grep inet     # 找到内网地址，例如 192.168.1.20
 ```
 
 然后访问 `http://192.168.1.20:8080`。
 
-如果别人打不开，是 Windows 防火墙拦了，放行一下：
+如果打不开，是防火墙拦了：
 
-```powershell
-netsh advfirewall firewall add rule name="教程站" dir=in action=allow protocol=TCP localport=8080
+```bash
+# ufw（Debian / Ubuntu）
+sudo ufw allow 8080/tcp
+
+# firewalld（CentOS / RHEL）
+sudo firewall-cmd --add-port=8080/tcp --permanent && sudo firewall-cmd --reload
 ```
+
+**要给公网访问**，别直接把 8080 暴露出去。用 Nginx 反代 + HTTPS：
+
+```nginx
+server {
+    listen 443 ssl http2;
+    server_name video.example.com;
+
+    ssl_certificate     /etc/letsencrypt/live/video.example.com/fullchain.pem;
+    ssl_certificate_key /etc/letsencrypt/live/video.example.com/privkey.pem;
+
+    client_max_body_size 0;   # 视频上传不限大小
+
+    location / {
+        proxy_pass http://127.0.0.1:8080;
+        proxy_set_header Host $host;
+        proxy_set_header X-Real-IP $remote_addr;
+        proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+        proxy_set_header X-Forwarded-Proto $scheme;
+
+        # 视频流是长连接，别让代理提前断开
+        proxy_buffering off;
+        proxy_read_timeout 3600s;
+    }
+}
+```
+
+证书用 certbot 一条命令搞定：`sudo certbot --nginx -d video.example.com`
 
 ## 命令参数
 
 ```bash
-./video-site.exe -addr :8080          # 监听地址，改成 127.0.0.1:8080 则只允许本机访问
-./video-site.exe -data D:/videos      # 数据目录（数据库和视频文件存放位置）
+./video-site -addr :8080          # 监听地址，改成 127.0.0.1:8080 则只允许本机访问
+./video-site -data /var/lib/video-site   # 数据目录（数据库和视频存放位置）
 ```
+
+Docker 部署时这两个参数已经写在 `docker-compose.yml` 和 `Dockerfile` 的 `CMD` 里了，一般不用改。
 
 ## 目录结构
 
@@ -221,9 +298,8 @@ video-site/
 ├── Dockerfile            多阶段构建：Go 编译 + ffmpeg 运行环境
 ├── docker-compose.yml    一条命令启动
 ├── install.sh            一键下载并部署脚本
-├── video-site.exe        编译好的 Windows 程序
-├── start.bat             Windows 启动脚本
-├── bin/                  ffmpeg / ffprobe（本地运行时用）
+├── deploy/
+│   └── video-site.service   systemd 服务配置（不用 Docker 时用）
 ├── data/                 数据目录（Docker 下挂载到这里）
 │   ├── app.db            SQLite 数据库
 │   ├── videos/           转码后的 MP4
@@ -243,7 +319,7 @@ video-site/
 ## 修改后重新编译
 
 ```bash
-go build -o video-site.exe .
+go build -trimpath -ldflags="-s -w" -o video-site .
 ```
 
 页面模板和静态资源是**编译时打进二进制**的，改了 `web/` 下的文件必须重新 build 才生效。
@@ -251,7 +327,7 @@ go build -o video-site.exe .
 ## 常见问题
 
 **上传后一直停在「排队中」**
-找不到 FFmpeg。确认 `bin/ffmpeg.exe` 存在，或系统 PATH 里有 ffmpeg。
+找不到 FFmpeg。装一下：`sudo apt install ffmpeg`（Debian/Ubuntu）或 `sudo dnf install ffmpeg`（RHEL 系），确认 `ffmpeg -version` 能正常输出。
 
 **转码失败**
 在后台该行下方会显示具体错误。常见原因是源文件损坏，或者视频编码过于冷门。可以先本地用播放器确认文件能正常播放。
@@ -260,7 +336,7 @@ go build -o video-site.exe .
 本项目用 `http.ServeContent` 处理视频流，原生支持 HTTP Range（206 Partial Content），并强制 `-movflags +faststart` 把索引放到文件头部。这两点都保证拖动秒响应。如果你在前面套了 Nginx，注意别对视频开启 gzip。
 
 **端口被占用**
-换一个：`./video-site.exe -addr :9000`
+换一个：`./video-site -addr :9000`，或改 `docker-compose.yml` 的 ports
 
 ## 技术说明
 
