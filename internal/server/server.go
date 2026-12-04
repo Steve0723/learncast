@@ -13,6 +13,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/Steve0723/learncast/internal/fetch"
 	"github.com/Steve0723/learncast/internal/store"
 )
 
@@ -24,6 +25,8 @@ type Server struct {
 	Static    fs.FS
 	Log       *log.Logger
 	Version   string
+	// 用于中断正在进行的下载，暂停功能需要
+	Fetcher *fetch.Worker
 }
 
 type ctxKey string
@@ -92,6 +95,7 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("POST /admin/lessons/{id}/rename", admin(s.handleRenameLesson))
 	mux.HandleFunc("POST /admin/lessons/{id}/delete", admin(s.handleDeleteLesson))
 	mux.HandleFunc("POST /admin/lessons/{id}/retry", admin(s.handleRetryLesson))
+	mux.HandleFunc("POST /admin/lessons/batch", admin(s.handleBatchLessons))
 	mux.HandleFunc("POST /admin/lessons/{id}/move", admin(s.handleMoveLesson))
 	mux.HandleFunc("GET /admin/status/{id}", admin(s.handleStatusJSON))
 	mux.HandleFunc("GET /admin/users", admin(s.handleAdminUsers))
@@ -271,6 +275,8 @@ var funcMap = template.FuncMap{
 			return "可播放"
 		case store.StatusFailed:
 			return "失败"
+		case store.StatusPaused:
+			return "已暂停"
 		}
 		return st
 	},

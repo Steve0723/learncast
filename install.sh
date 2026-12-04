@@ -4,6 +4,7 @@
 #   curl -fsSL https://raw.githubusercontent.com/Steve0723/learncast/main/install.sh | bash
 #
 # 自定义安装目录：INSTALL_DIR=/opt/learncast bash install.sh
+# 自定义数据目录：DATA_DIR=/mnt/data/learncast/data bash install.sh
 
 set -euo pipefail
 
@@ -11,6 +12,7 @@ REPO="Steve0723/learncast"
 BRANCH="main"
 DIR="${INSTALL_DIR:-learncast}"
 PORT="${PORT:-5245}"
+DATA_DIR="${DATA_DIR:-/mnt/data/learncast/data}"
 
 info() { printf '\033[36m%s\033[0m\n' "$*"; }
 warn() { printf '\033[33m%s\033[0m\n' "$*"; }
@@ -31,7 +33,9 @@ else
   cd "$DIR"
 fi
 
-mkdir -p data
+# 数据目录放在宿主机上，容器重建不会丢
+mkdir -p "$DATA_DIR" || die "无法创建数据目录 $DATA_DIR，检查权限或改用 DATA_DIR=/别的路径"
+info "数据目录 $DATA_DIR"
 
 # 允许用 PORT 环境变量覆盖对外端口，比如 PORT=9000 bash install.sh
 if [ "$PORT" != "5245" ]; then
@@ -43,13 +47,13 @@ if [ "$PORT" != "5245" ]; then
 fi
 
 info "构建镜像并启动（首次会编译 Go 代码、拉取 ffmpeg，需要几分钟）…"
-docker compose up -d --build
+DATA_DIR="$DATA_DIR" docker compose up -d --build
 
 info "部署完成"
 echo
 echo "  访问地址   http://localhost:$PORT"
 echo "  初始账号   admin@local / admin123   （登录后请立刻改密码）"
-echo "  数据目录   $(pwd)/data"
+echo "  数据目录   $DATA_DIR"
 echo
 echo "  查看日志   docker compose logs -f"
 echo "  停止服务   docker compose down"

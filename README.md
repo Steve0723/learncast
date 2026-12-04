@@ -36,7 +36,22 @@ docker compose down           # 停止
 docker compose up -d --build  # 更新代码后重新构建
 ```
 
-所有数据（数据库、视频、封面）都在 `./data`，删容器不会丢。备份就拷贝这个目录。
+所有数据（数据库、视频、封面）默认存在宿主机的 `/mnt/data/learncast/data`，删容器不会丢，备份就拷贝这个目录。
+
+想换位置有两种方式：
+
+```bash
+# 方式一：部署时指定
+DATA_DIR=/srv/learncast bash install.sh
+```
+
+```yaml
+# 方式二：直接改 docker-compose.yml 里的 volumes
+volumes:
+  - /mnt/data/learncast/data:/app/data
+```
+
+冒号右边 `/app/data` 是容器内的路径，**不要改**。只改左边。
 
 **改端口**：编辑 `docker-compose.yml` 里的 `ports`，冒号左边是宿主机端口，右边是容器内的，改左边就行：
 
@@ -119,6 +134,21 @@ sudo systemctl status learncast
 5. 回首页点课程封面即可观看
 
 转码时长为视频长度的一半左右（取决于 CPU）。一个 30 分钟的视频大约 10–15 分钟转完，期间可以正常使用其他功能。
+
+### 任务管理
+
+课程页的任务列表支持批量操作。勾选左侧方框（或点「全选」），然后：
+
+| 操作 | 说明 |
+|---|---|
+| **暂停** | 中断下载，已下载的部分保留在 `.part` 里；已下载完的回到转码队列等待 |
+| **恢复** | 从断点接着下，不会从头开始 |
+| **重试** | 失败的重新排队；已有源文件的重新转码 |
+| **删除** | 删任务连同视频文件，不可恢复 |
+
+暂停对**正在下载**和**排队中**的任务都有效。单个任务也可以直接在行尾点「暂停」或「恢复」。
+
+批量操作时页面会暂停自动刷新，避免勾选状态被刷掉。
 
 ## 从网盘导入视频
 
@@ -302,10 +332,6 @@ learncast/
 ├── install.sh            一键下载并部署脚本
 ├── deploy/
 │   └── learncast.service   systemd 服务配置（不用 Docker 时用）
-├── data/                 数据目录（Docker 下挂载到这里）
-│   ├── app.db            SQLite 数据库
-│   ├── videos/           转码后的 MP4
-│   └── posters/          自动生成的封面截图
 ├── web/
 │   ├── templates/        页面模板（改完需重新编译）
 │   └── static/           CSS / JS
@@ -316,6 +342,15 @@ learncast/
     ├── fetch/            从网盘/直链下载
     ├── pan/              网盘适配（OpenList / 夸克 / 115）
     └── media/            ffprobe 封装
+```
+
+运行时数据不在代码目录里，默认落在宿主机的 `/mnt/data/learncast/data`：
+
+```
+/mnt/data/learncast/data/
+├── app.db                SQLite 数据库
+├── videos/               转码后的 MP4
+└── posters/              自动生成的封面截图
 ```
 
 ## 修改后重新编译

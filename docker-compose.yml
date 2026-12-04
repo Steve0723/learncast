@@ -9,8 +9,10 @@ services:
       # 想换对外端口只改左边这个数字即可。
       - "5245:8080"
     volumes:
-      # 数据库、视频、封面都在这里，删容器不会丢
-      - ./data:/app/data
+      # 左边是宿主机路径，右边是容器内路径。
+      # 数据放在独立目录，换容器、重装系统都不丢。
+      # 想换位置就设环境变量 DATA_DIR，或者直接改下面这一行。
+      - ${DATA_DIR:-/mnt/data/learncast/data}:/app/data
     environment:
       - TZ=Asia/Shanghai
     healthcheck:

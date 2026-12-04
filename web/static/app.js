@@ -357,8 +357,59 @@
     }
   });
 
+  /* ---------------- 任务批量选择 ---------------- */
+  (function batchSelect() {
+    var all = document.querySelector('[data-check-all]');
+    if (!all) return;
+
+    var sel = all.dataset.checkAll;
+    var hint = document.querySelector('[data-batch-hint]');
+
+    function boxes() {
+      return Array.prototype.slice.call(document.querySelectorAll(sel));
+    }
+
+    function checkedCount() {
+      return boxes().filter(function (b) { return b.checked; }).length;
+    }
+
+    function update() {
+      var n = checkedCount();
+      var total = boxes().length;
+      if (hint) {
+        hint.textContent = n ? '已选中 ' + n + ' 个任务' : '选中后可以批量暂停或删除';
+      }
+      all.checked = n > 0 && n === total;
+    }
+
+    all.addEventListener('change', function () {
+      boxes().forEach(function (b) { b.checked = all.checked; });
+      update();
+    });
+
+    document.addEventListener('change', function (e) {
+      if (e.target.classList && e.target.classList.contains('lesson-check')) update();
+    });
+
+    // 供按钮的 onclick 调用
+    window.requireSelection = function () {
+      if (checkedCount() > 0) return true;
+      alert('请先勾选要操作的任务');
+      return false;
+    };
+
+    window.confirmBatchDelete = function () {
+      var n = checkedCount();
+      if (!n) {
+        alert('请先勾选要操作的任务');
+        return false;
+      }
+      return confirm('确定删除选中的 ' + n + ' 个任务？视频文件会一并删除。');
+    };
+  })();
+
   /* ---------------- 有任务在跑时自动刷新进度 ---------------- */
-  // 只在小节管理页生效，并且用户正在输入时不打断
+  // 只在小节管理页生效，并且用户正在输入或已勾选任务时不打断
   (function autoRefresh() {
     if (!document.getElementById('uploadList')) return;
     var running = document.querySelector('.badge-downloading, .badge-queued, .badge-processing, .badge-pending');
@@ -366,6 +417,8 @@
     setInterval(function () {
       var el = document.activeElement;
       if (el && /^(INPUT|TEXTAREA|SELECT)$/.test(el.tagName)) return;
+      // 正在勾选任务时别刷新，否则选择会丢
+      if (document.querySelectorAll('.lesson-check:checked').length > 0) return;
       location.reload();
     }, 5000);
   })();

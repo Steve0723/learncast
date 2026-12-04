@@ -44,21 +44,47 @@ https://alist.example.com/d/课程/第01讲.mp4?sign=xxx
   </details>
 
   {{if .Lessons}}
-  <div class="panel" style="margin-top:26px">
+  <form id="batchForm" method="post" action="/admin/lessons/batch" style="display:none">
+    <input type="hidden" name="course_id" value="{{.Course.ID}}">
+  </form>
+
+  <div class="batch-bar">
+    <label class="batch-all">
+      <input type="checkbox" data-check-all=".lesson-check">
+      <span>全选</span>
+    </label>
+    <span class="batch-hint" data-batch-hint>选中后可以批量暂停或删除</span>
+    <div class="batch-actions">
+      <button class="btn btn-sm" type="submit" form="batchForm" name="action" value="pause"
+              onclick="return requireSelection()">暂停</button>
+      <button class="btn btn-sm" type="submit" form="batchForm" name="action" value="resume"
+              onclick="return requireSelection()">恢复</button>
+      <button class="btn btn-sm" type="submit" form="batchForm" name="action" value="retry"
+              onclick="return requireSelection()">重试</button>
+      <button class="btn btn-sm btn-danger" type="submit" form="batchForm" name="action" value="delete"
+              onclick="return confirmBatchDelete()">删除</button>
+    </div>
+  </div>
+
+  <div class="panel">
     <table class="table">
       <thead>
         <tr>
+          <th style="width:38px"></th>
           <th style="width:44px">#</th>
           <th>标题</th>
           <th style="width:112px">状态</th>
           <th style="width:78px">时长</th>
           <th style="width:82px">大小</th>
-          <th style="width:170px;text-align:right">操作</th>
+          <th style="width:210px;text-align:right">操作</th>
         </tr>
       </thead>
       <tbody>
         {{range $i, $l := .Lessons}}
         <tr>
+          <td>
+            <input type="checkbox" class="lesson-check" name="ids" value="{{$l.ID}}" form="batchForm">
+          </td>
           <td class="num">{{add $i 1}}</td>
           <td>
             <form method="post" action="/admin/lessons/{{$l.ID}}/rename" style="display:flex;gap:6px;align-items:center;max-width:400px">
@@ -67,6 +93,7 @@ https://alist.example.com/d/课程/第01讲.mp4?sign=xxx
             </form>
             {{if $l.SourceName}}<div class="cell-sub">{{$l.SourceName}}</div>{{end}}
             {{if eq $l.Status "failed"}}<div class="cell-sub" style="color:var(--danger)">{{$l.ErrMsg}}</div>{{end}}
+            {{if eq $l.Status "paused"}}<div class="cell-sub">已下载的部分保留，恢复后接着下</div>{{end}}
           </td>
           <td>
             <span class="badge badge-{{$l.Status}}{{if or (eq $l.Status "processing") (eq $l.Status "downloading")}} pulse{{end}}">{{statusText $l.Status}}</span>
@@ -89,6 +116,19 @@ https://alist.example.com/d/课程/第01讲.mp4?sign=xxx
               <form method="post" action="/admin/lessons/{{$l.ID}}/move?dir=down" style="margin:0">
                 <button class="btn btn-sm btn-ghost" type="submit" title="下移">↓</button>
               </form>
+              {{if eq $l.Status "paused"}}
+              <form method="post" action="/admin/lessons/batch" style="margin:0">
+                <input type="hidden" name="course_id" value="{{$.Course.ID}}">
+                <input type="hidden" name="ids" value="{{$l.ID}}">
+                <button class="btn btn-sm" type="submit" name="action" value="resume">恢复</button>
+              </form>
+              {{else if or (eq $l.Status "queued") (eq $l.Status "downloading") (eq $l.Status "pending")}}
+              <form method="post" action="/admin/lessons/batch" style="margin:0">
+                <input type="hidden" name="course_id" value="{{$.Course.ID}}">
+                <input type="hidden" name="ids" value="{{$l.ID}}">
+                <button class="btn btn-sm btn-ghost" type="submit" name="action" value="pause">暂停</button>
+              </form>
+              {{end}}
               {{if eq $l.Status "failed"}}
               <form method="post" action="/admin/lessons/{{$l.ID}}/retry" style="margin:0">
                 <button class="btn btn-sm" type="submit">重试</button>

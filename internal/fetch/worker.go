@@ -30,6 +30,10 @@ type Worker struct {
 	Interval time.Duration
 	Log      *log.Logger
 	Client   *http.Client
+
+	// 正在下载的任务 → 取消函数，供 Pause 中断
+	mu      sync.Mutex
+	running map[int64]context.CancelFunc
 }
 
 func New(st *store.Store, videoDir string, logger *log.Logger) *Worker {
@@ -38,6 +42,7 @@ func New(st *store.Store, videoDir string, logger *log.Logger) *Worker {
 		VideoDir: videoDir,
 		Interval: 2 * time.Second,
 		Log:      logger,
+		running:  make(map[int64]context.CancelFunc),
 		Client: &http.Client{
 			// 不设整体 Timeout：大文件下载可能持续几十分钟，
 			// 只在等待响应头时超时，避免卡死在无响应的服务器上。
@@ -103,7 +108,28 @@ func (w *Worker) step(ctx context.Context) (bool, error) {
 		return false, nil
 	}
 
-	if err := w.Fetch(ctx, lesson); err != nil {
+	// 给每个任务单独一个可取消的 context，暂停时从这里中断
+	taskCtx, cancel := context.WithCancel(ctx)
+	w.mu.Lock()
+	w.running[lesson.ID] = cancel
+	w.mu.Unlock()
+
+	defer func() {
+		w.mu.Lock()
+		delete(w.running, lesson.ID)
+		w.mu.Unlock()
+		cancel()
+	}()
+
+	if err := w.Fetch(taskCtx, lesson); err != nil {
+		// 用户主动暂停，不是失败，别标红
+		if taskCtx.Err() == context.Canceled {
+			w.Log.Printf("[下载] #%d 已暂停，已下载的部分保留", lesson.ID)
+			if e := w.Store.MarkLessonPaused(lesson.ID); e != nil {
+				w.Log.Printf("[下载] 写入暂停状态出错: %v", e)
+			}
+			return true, nil
+		}
 		w.Log.Printf("[下载] 第 %d 节失败: %v", lesson.ID, err)
 		if e := w.Store.MarkLessonFailed(lesson.ID, err.Error()); e != nil {
 			w.Log.Printf("[下载] 写入失败状态出错: %v", e)
@@ -111,6 +137,18 @@ func (w *Worker) step(ctx context.Context) (bool, error) {
 		return true, nil
 	}
 	return true, nil
+}
+
+// Pause 中断正在下载的任务。已下载的字节留在 .part 里，恢复后接着下。
+// 返回 false 表示这个任务当前不在下载中（可能还在排队）。
+func (w *Worker) Pause(id int64) bool {
+	w.mu.Lock()
+	cancel, ok := w.running[id]
+	w.mu.Unlock()
+	if ok {
+		cancel()
+	}
+	return ok
 }
 
 // resolveTarget 决定这次要下载的真实地址，以及拉取它需要的请求头。

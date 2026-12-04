@@ -81,6 +81,9 @@ func main() {
 	fetcher := fetch.New(st, videoDir, logger)
 	go fetcher.Run(ctx)
 
+	// 让页面能中断正在下载的任务（暂停功能）
+	srv.Fetcher = fetcher
+
 	httpServer := &http.Server{
 		Addr:              *addr,
 		Handler:           srv.Handler(),

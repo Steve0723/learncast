@@ -3,6 +3,7 @@ package store
 import (
 	"database/sql"
 	"errors"
+	"strings"
 )
 
 const (
@@ -12,6 +13,7 @@ const (
 	StatusProcessing  = "processing"
 	StatusReady       = "ready"
 	StatusFailed      = "failed"
+	StatusPaused      = "paused"
 )
 
 type Lesson struct {
@@ -317,6 +319,83 @@ func (s *Store) RequeueStuckDownloads() (int64, error) {
 		`UPDATE lessons SET status = ?, bytes_done = 0 WHERE status = ?`,
 		StatusQueued, StatusDownloading,
 	)
+	if err != nil {
+		return 0, err
+	}
+	return res.RowsAffected()
+}
+
+// placeholders 生成 ?,?,? 形式的占位符，供 IN 子句使用。
+func placeholders(n int) string {
+	if n <= 0 {
+		return ""
+	}
+	return strings.TrimSuffix(strings.Repeat("?,", n), ",")
+}
+
+func toArgs(ids []int64) []any {
+	args := make([]any, len(ids))
+	for i, id := range ids {
+		args[i] = id
+	}
+	return args
+}
+
+// PauseLessons 把任务挂起。排队中、下载中、待转码的都能暂停，
+// 已经完成或失败的跳过。正在下载的由 fetch worker 中断，
+// 已下载的字节保留在 .part 里，恢复后接着下。
+func (s *Store) PauseLessons(ids []int64) (int64, error) {
+	if len(ids) == 0 {
+		return 0, nil
+	}
+	query := `UPDATE lessons SET status = ? WHERE id IN (` + placeholders(len(ids)) + `)
+		AND status IN (?, ?, ?)`
+	args := append([]any{StatusPaused}, toArgs(ids)...)
+	args = append(args, StatusQueued, StatusDownloading, StatusPending)
+
+	res, err := s.DB.Exec(query, args...)
+	if err != nil {
+		return 0, err
+	}
+	return res.RowsAffected()
+}
+
+// ResumeLessons 恢复暂停的任务。
+// 已经下载好源文件的回到转码队列，还没下的回到下载队列。
+func (s *Store) ResumeLessons(ids []int64) (int64, error) {
+	if len(ids) == 0 {
+		return 0, nil
+	}
+	query := `UPDATE lessons SET
+			status = CASE WHEN video_file = '' THEN ? ELSE ? END,
+			err_msg = ''
+		WHERE id IN (` + placeholders(len(ids)) + `) AND status = ?`
+	args := append([]any{StatusQueued, StatusPending}, toArgs(ids)...)
+	args = append(args, StatusPaused)
+
+	res, err := s.DB.Exec(query, args...)
+	if err != nil {
+		return 0, err
+	}
+	return res.RowsAffected()
+}
+
+// MarkLessonPaused 供 fetch worker 在检测到主动中断时调用。
+func (s *Store) MarkLessonPaused(id int64) error {
+	_, err := s.DB.Exec(
+		`UPDATE lessons SET status = ?, bytes_done = 0 WHERE id = ?`,
+		StatusPaused, id,
+	)
+	return err
+}
+
+// DeleteLessons 批量删除，返回实际删掉的行数。
+func (s *Store) DeleteLessons(ids []int64) (int64, error) {
+	if len(ids) == 0 {
+		return 0, nil
+	}
+	query := `DELETE FROM lessons WHERE id IN (` + placeholders(len(ids)) + `)`
+	res, err := s.DB.Exec(query, toArgs(ids)...)
 	if err != nil {
 		return 0, err
 	}
