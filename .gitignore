@@ -19,3 +19,5 @@ c.txt
 *.part
 *.log
 .DS_Store
+.gh_token
+.git-credentials-temp
