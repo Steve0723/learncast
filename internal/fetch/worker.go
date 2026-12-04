@@ -10,7 +10,9 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/Steve0723/learncast/internal/pan"
@@ -179,12 +181,27 @@ func (w *Worker) Fetch(ctx context.Context, lesson *store.Lesson) error {
 		offset = st.Size()
 	}
 
+	// 全新下载且文件够大时，走多连接并发。
+	// 海外服务器到国内网盘的单条连接常被限速，多连接能叠出带宽。
+	if offset == 0 {
+		if size, ok := w.probeSize(ctx, target, extraHeaders); ok && size >= multiPartThreshold {
+			w.Log.Printf("[下载] #%d 大小 %.1fMB，启用 %d 连接并发下载",
+				lesson.ID, float64(size)/1024/1024, multiPartConns)
+			if err := w.downloadMultipart(ctx, lesson, target, extraHeaders, size, partPath); err == nil {
+				return w.finishDownload(lesson, partPath, target, nil, size)
+			} else {
+				w.Log.Printf("[下载] 并发下载失败，回退单连接: %v", err)
+				os.Remove(partPath)
+			}
+		}
+	}
+
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, target, nil)
 	if err != nil {
 		return err
 	}
 	// 部分网盘和 alist 对 UA 有要求，给一个常见的浏览器 UA
-	req.Header.Set("User-Agent", "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0 Safari/537.36")
+	req.Header.Set("User-Agent", downloadUA)
 	req.Header.Set("Accept", "*/*")
 	// 网盘要求的认证头 / Referer，缺了会被 403
 	for k, v := range extraHeaders {
@@ -293,6 +310,179 @@ func (w *Worker) Fetch(ctx context.Context, lesson *store.Lesson) error {
 	return nil
 }
 
+// finishDownload 把临时文件改名成正式文件，并交给转码队列。
+func (w *Worker) finishDownload(lesson *store.Lesson, partPath, target string, hdr http.Header, written int64) error {
+	ext := guessExt(target, hdr, lesson.SourceName)
+	finalName := fmt.Sprintf("%d_src%s", lesson.ID, ext)
+	finalPath := filepath.Join(w.VideoDir, finalName)
+
+	if err := os.Rename(partPath, finalPath); err != nil {
+		return fmt.Errorf("保存文件失败: %w", err)
+	}
+	if err := w.Store.SetLessonSource(lesson.ID, finalName, written); err != nil {
+		return err
+	}
+	w.Log.Printf("[下载] 完成 #%d 共 %.1fMB，已加入转码队列",
+		lesson.ID, float64(written)/1024/1024)
+	return nil
+}
+
+// probeSize 用 Range: bytes=0-0 探出文件总大小。
+// 拿不到或者服务端不支持 Range 就返回 false，调用方回退单连接。
+func (w *Worker) probeSize(ctx context.Context, target string, headers map[string]string) (int64, bool) {
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, target, nil)
+	if err != nil {
+		return 0, false
+	}
+	req.Header.Set("User-Agent", downloadUA)
+	req.Header.Set("Range", "bytes=0-0")
+	for k, v := range headers {
+		req.Header.Set(k, v)
+	}
+
+	resp, err := w.Client.Do(req)
+	if err != nil {
+		return 0, false
+	}
+	defer resp.Body.Close()
+	io.Copy(io.Discard, io.LimitReader(resp.Body, 4096))
+
+	if resp.StatusCode != http.StatusPartialContent {
+		return 0, false
+	}
+	// Content-Range: bytes 0-0/123456
+	cr := resp.Header.Get("Content-Range")
+	slash := strings.LastIndex(cr, "/")
+	if slash < 0 {
+		return 0, false
+	}
+	size, err := strconv.ParseInt(strings.TrimSpace(cr[slash+1:]), 10, 64)
+	if err != nil || size <= 0 {
+		return 0, false
+	}
+	return size, true
+}
+
+// downloadMultipart 把文件切成若干段并发拉取，各自写到目标文件的不同偏移。
+// 任一分片失败就整体失败，由调用方回退到单连接。
+func (w *Worker) downloadMultipart(
+	ctx context.Context, lesson *store.Lesson, target string,
+	headers map[string]string, size int64, dstPath string,
+) error {
+	f, err := os.OpenFile(dstPath, os.O_CREATE|os.O_WRONLY|os.O_TRUNC, 0o644)
+	if err != nil {
+		return err
+	}
+	defer f.Close()
+
+	// 先占位，保证并发写入的偏移都合法
+	if err := f.Truncate(size); err != nil {
+		return err
+	}
+
+	conns := multiPartConns
+	partSize := (size + int64(conns) - 1) / int64(conns)
+
+	var (
+		wg   sync.WaitGroup
+		mu   sync.Mutex
+		errs []error
+		done int64
+	)
+
+	for i := 0; i < conns; i++ {
+		start := int64(i) * partSize
+		if start >= size {
+			break
+		}
+		end := start + partSize - 1
+		if end >= size {
+			end = size - 1
+		}
+
+		wg.Add(1)
+		go func(start, end int64) {
+			defer wg.Done()
+			err := w.downloadRange(ctx, target, headers, start, end, f, &mu, &done, lesson.ID, size)
+			if err != nil {
+				mu.Lock()
+				errs = append(errs, fmt.Errorf("分片 %d-%d: %w", start, end, err))
+				mu.Unlock()
+			}
+		}(start, end)
+	}
+
+	wg.Wait()
+
+	if len(errs) > 0 {
+		return fmt.Errorf("%d/%d 个分片失败，首个错误：%w", len(errs), conns, errs[0])
+	}
+	return nil
+}
+
+// downloadRange 拉取一个字节区间并写入文件的对应偏移。
+func (w *Worker) downloadRange(
+	ctx context.Context, target string, headers map[string]string,
+	start, end int64, f *os.File, mu *sync.Mutex, done *int64,
+	lessonID, total int64,
+) error {
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, target, nil)
+	if err != nil {
+		return err
+	}
+	req.Header.Set("User-Agent", downloadUA)
+	req.Header.Set("Accept", "*/*")
+	req.Header.Set("Range", fmt.Sprintf("bytes=%d-%d", start, end))
+	for k, v := range headers {
+		req.Header.Set(k, v)
+	}
+
+	resp, err := w.Client.Do(req)
+	if err != nil {
+		return err
+	}
+	defer resp.Body.Close()
+
+	if resp.StatusCode != http.StatusPartialContent && resp.StatusCode != http.StatusOK {
+		body, _ := io.ReadAll(io.LimitReader(resp.Body, 256))
+		return fmt.Errorf("返回 %s: %s", resp.Status, strings.TrimSpace(string(body)))
+	}
+
+	buf := make([]byte, 128*1024)
+	offset := start
+	lastReport := time.Now()
+
+	for {
+		if ctx.Err() != nil {
+			return ctx.Err()
+		}
+		n, readErr := resp.Body.Read(buf)
+		if n > 0 {
+			mu.Lock()
+			_, werr := f.WriteAt(buf[:n], offset)
+			offset += int64(n)
+			*done += int64(n)
+			cur := *done
+			mu.Unlock()
+
+			if werr != nil {
+				return fmt.Errorf("写入失败: %w", werr)
+			}
+			// 每秒汇报一次总进度，别把数据库写爆
+			if time.Since(lastReport) >= time.Second {
+				w.Store.UpdateDownloadProgress(lessonID, cur, total)
+				lastReport = time.Now()
+			}
+		}
+		if readErr == io.EOF {
+			return nil
+		}
+		if readErr != nil {
+			return readErr
+		}
+	}
+}
+
 // copyWithProgress 边下载边写盘，并定期把进度写进数据库供前端轮询。
 func (w *Worker) copyWithProgress(
 	ctx context.Context, dst io.Writer, src io.Reader,
@@ -342,6 +532,16 @@ func redactURL(raw string) string {
 	}
 	return u.Scheme + "://" + u.Host + u.Path
 }
+
+const (
+	// 超过这个大小才值得分片：小文件多连接的开销比收益大
+	multiPartThreshold = 16 << 20
+	// 并发连接数。海外到国内网盘单连接常被限到几百 KB/s，
+	// 6 条连接通常能叠出几倍带宽；再多容易被 CDN 判成异常。
+	multiPartConns = 6
+	// 下载时统一使用的 UA，部分网盘会校验
+	downloadUA = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0 Safari/537.36"
+)
 
 var mimeExt = map[string]string{
 	"video/mp4":                ".mp4",
