@@ -218,7 +218,18 @@ func (w *Worker) Fetch(ctx context.Context, lesson *store.Lesson) error {
 		if detail == "" {
 			detail = "响应体为空"
 		}
-		return fmt.Errorf("服务器返回 %s。返回内容：%s", resp.Status, detail)
+
+		hint := ""
+		lower := strings.ToLower(detail)
+		if strings.Contains(lower, "signature") || strings.Contains(lower, "sign") {
+			hint = "。网盘 CDN 的签名校验没通过。这类 CDN（如 115）除了直链，还要求一个" +
+				"按路径换取的专属 Cookie，只有 OpenList 内部才能正确生成。" +
+				"请到 OpenList 存储设置里打开「网页代理」，让 OpenList 自己转发文件流，" +
+				"而不是 302 跳转到 CDN"
+		} else if strings.Contains(lower, "cloudflare") || strings.Contains(lower, "attention required") {
+			hint = "。看起来是 Cloudflare 拦截了请求，检查 OpenList 前面是否套了 CF 防护"
+		}
+		return fmt.Errorf("服务器返回 %s。返回内容：%s%s", resp.Status, detail, hint)
 	}
 	if resp.StatusCode != http.StatusOK && resp.StatusCode != http.StatusPartialContent {
 		return fmt.Errorf("服务器返回 %s", resp.Status)
