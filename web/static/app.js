@@ -534,10 +534,16 @@
     return Array.prototype.slice.call(document.querySelectorAll('[data-check-all]'));
   }
 
+  // 主控框只管自己那块区域：有 [data-check-scope] 祖先就只在里面找，
+  // 否则退回整页（网盘工具栏那种一个列表一个主控框的场景）。
+  function scopeOf(master) {
+    return (master && master.closest('[data-check-scope]')) || document;
+  }
+
   // 每次都实时查询，避免列表重渲染后拿到已脱离文档的旧节点
   function boxesOf(master) {
     var sel = master && master.dataset.checkAll;
-    return sel ? Array.prototype.slice.call(document.querySelectorAll(sel)) : [];
+    return sel ? Array.prototype.slice.call(scopeOf(master).querySelectorAll(sel)) : [];
   }
 
   function selectedCount() {
@@ -572,11 +578,13 @@
     var wrap = master.closest('.check-field');
     if (wrap) wrap.classList.toggle('is-on', n > 0);
 
+    // 一个页面可能有多个主控框（每个阶段一个），提示里要写全页的总数
     var hint = hintOf(master);
     if (hint) {
       var empty = hint.dataset.batchEmpty || '勾选后可批量操作';
-      hint.textContent = n ? '已选中 ' + n + ' 个' : empty;
-      hint.classList.toggle('is-on', n > 0);
+      var picked = masters().length > 1 ? selectedCount() : n;
+      hint.textContent = picked ? '已选中 ' + picked + ' 个' : empty;
+      hint.classList.toggle('is-on', picked > 0);
     }
 
     return n;
@@ -619,14 +627,25 @@
 
     var needPick = form.hasAttribute('data-need-selection') ||
       (btn && btn.hasAttribute('data-need-selection'));
+    // 批量换阶段：还要选一个目标阶段，空值代表没选
+    var needStage = btn && btn.hasAttribute('data-need-stage');
     var confirmText = (btn && btn.dataset.confirmSelection) || form.dataset.confirm || '';
-    if (!needPick && !confirmText) return;
+    if (!needPick && !needStage && !confirmText) return;
 
     var n = selectedCount();
     if (needPick && !n) {
       e.preventDefault();
       showToast('请先勾选要操作的项目');
       return;
+    }
+    if (needStage) {
+      // 下拉在工具栏里，靠 form 属性挂到表单上，所以从文档里找
+      var stageSel = document.querySelector('[data-batch-stage]');
+      if (!stageSel || stageSel.value === '') {
+        e.preventDefault();
+        showToast('请先选择要移动到的阶段');
+        return;
+      }
     }
     if (confirmText) {
       confirmText = confirmText.replace(/\{n\}/g, String(n));

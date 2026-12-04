@@ -8,7 +8,7 @@ import (
 )
 
 // handleBatchLessons 处理任务列表的批量操作。
-// action: pause / resume / retry / delete
+// action: pause / resume / retry / stage / delete
 func (s *Server) handleBatchLessons(w http.ResponseWriter, r *http.Request) {
 	if err := r.ParseForm(); err != nil {
 		s.renderError(w, r, http.StatusBadRequest, "参数错误")
@@ -76,6 +76,30 @@ func (s *Server) handleBatchLessons(w http.ResponseWriter, r *http.Request) {
 			}
 		}
 		msg = fmt.Sprintf("已重新加入队列 %d 个任务", n)
+
+	case "stage":
+		// 批量换阶段：stage_id=0 表示挪回未分阶段，空值表示用户没选
+		raw := strings.TrimSpace(r.FormValue("stage_id"))
+		if raw == "" {
+			http.Redirect(w, r, back+"?msg="+urlMsg("请先选择要移动到的阶段"), http.StatusSeeOther)
+			return
+		}
+		stageID := int64(parseIntDefault(raw, 0))
+		where := "「未分阶段」"
+		if stageID > 0 {
+			stage, err := s.Store.GetStage(stageID)
+			if err != nil || stage.CourseID != int64(courseID) {
+				http.Redirect(w, r, back+"?msg="+urlMsg("目标阶段不属于这门课程"), http.StatusSeeOther)
+				return
+			}
+			where = "「" + stage.Title + "」"
+		}
+		n, err := s.Store.MoveLessonsToStage(ids, stageID)
+		if err != nil {
+			s.renderError(w, r, http.StatusInternalServerError, "移动阶段失败")
+			return
+		}
+		msg = fmt.Sprintf("已把 %d 个小节移动到%s", n, where)
 
 	case "delete":
 		n := 0

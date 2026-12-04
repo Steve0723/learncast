@@ -180,3 +180,60 @@ func TestMoveLessonWithinStage(t *testing.T) {
 		t.Errorf("移回未分阶段失败: %+v", lesson)
 	}
 }
+
+// 批量换阶段：只动本课程的小节，已在该阶段的跳过，别的课程的阶段拒收。
+func TestMoveLessonsToStage(t *testing.T) {
+	st := newTestStore(t)
+	courseID, _ := st.CreateCourse("课程", "")
+	s1, _ := st.CreateStage(courseID, "第一阶段")
+	s2, _ := st.CreateStage(courseID, "第二阶段")
+
+	a, _ := st.CreateLesson(courseID, s1, "A", "a.mp4")
+	b, _ := st.CreateLesson(courseID, s1, "B", "b.mp4")
+	c, _ := st.CreateLesson(courseID, s2, "C", "c.mp4")
+
+	other, _ := st.CreateCourse("另一门", "")
+	otherStage, _ := st.CreateStage(other, "别的阶段")
+	d, _ := st.CreateLesson(other, otherStage, "D", "d.mp4")
+
+	n, err := st.MoveLessonsToStage([]int64{a, c, 9999}, s2)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if n != 1 {
+		t.Fatalf("应只移动 1 个（C 已在目标阶段、9999 不存在），实际 %d", n)
+	}
+	if l, _ := st.GetLesson(a); l.StageID != s2 {
+		t.Errorf("A 没移过去: %+v", l)
+	}
+	if l, _ := st.GetLesson(c); l.StageID != s2 {
+		t.Errorf("C 不该被改动: %+v", l)
+	}
+
+	// 目标阶段属于别的课程：一个都不该动
+	n, err = st.MoveLessonsToStage([]int64{b}, otherStage)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if n != 0 {
+		t.Errorf("跨课程阶段应拒绝，却移动了 %d 个", n)
+	}
+	if l, _ := st.GetLesson(b); l.StageID != s1 {
+		t.Errorf("B 被挪到了别的课程的阶段: %+v", l)
+	}
+
+	// 移回未分阶段
+	if n, err := st.MoveLessonsToStage([]int64{a, c}, 0); err != nil || n != 2 {
+		t.Fatalf("移回未分阶段失败: n=%d err=%v", n, err)
+	}
+	for _, id := range []int64{a, c} {
+		if l, _ := st.GetLesson(id); l.StageID != 0 {
+			t.Errorf("小节 %d 没回到未分阶段: %+v", id, l)
+		}
+	}
+
+	// 别的课程的小节不受影响
+	if l, _ := st.GetLesson(d); l.StageID != otherStage {
+		t.Errorf("另一门课的小节被动了: %+v", l)
+	}
+}

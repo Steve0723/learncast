@@ -122,6 +122,65 @@ func (s *Store) MoveLessonToStage(id, stageID int64) error {
 	return err
 }
 
+// MoveLessonsToStage 批量把小节挪到某个阶段（stageID 传 0 表示挪回未分阶段）。
+// 已经在该阶段的小节跳过；阶段不属于小节所在课程、或小节不存在时也跳过，
+// 返回实际改动的小节数，避免跨课程把 stage_id 写串。
+func (s *Store) MoveLessonsToStage(ids []int64, stageID int64) (int64, error) {
+	if len(ids) == 0 {
+		return 0, nil
+	}
+
+	var stageCourseID int64
+	if stageID > 0 {
+		err := s.DB.QueryRow(`SELECT course_id FROM stages WHERE id = ?`, stageID).Scan(&stageCourseID)
+		if errors.Is(err, sql.ErrNoRows) {
+			return 0, ErrNotFound
+		}
+		if err != nil {
+			return 0, err
+		}
+	}
+
+	tx, err := s.DB.Begin()
+	if err != nil {
+		return 0, err
+	}
+	defer tx.Rollback()
+
+	var moved int64
+	for _, id := range ids {
+		var courseID, currentStage int64
+		err := tx.QueryRow(`SELECT course_id, stage_id FROM lessons WHERE id = ?`, id).Scan(&courseID, &currentStage)
+		if errors.Is(err, sql.ErrNoRows) {
+			continue
+		}
+		if err != nil {
+			return 0, err
+		}
+		if currentStage == stageID {
+			continue
+		}
+		if stageID > 0 && courseID != stageCourseID {
+			continue
+		}
+		if _, err := tx.Exec(
+			`UPDATE lessons
+			 SET stage_id = ?,
+			     sort = (SELECT COALESCE(MAX(sort),0)+1 FROM lessons WHERE course_id = ? AND stage_id = ?)
+			 WHERE id = ?`,
+			stageID, courseID, stageID, id,
+		); err != nil {
+			return 0, err
+		}
+		moved++
+	}
+
+	if err := tx.Commit(); err != nil {
+		return 0, err
+	}
+	return moved, nil
+}
+
 func (s *Store) RenameLesson(id int64, title string) error {
 	_, err := s.DB.Exec(`UPDATE lessons SET title = ? WHERE id = ?`, title, id)
 	return err

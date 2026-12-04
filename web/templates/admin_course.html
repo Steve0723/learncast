@@ -34,16 +34,23 @@
   </form>
 
   <div class="batch-bar">
-    <label class="check-field batch-all">
-      <input type="checkbox" class="checkbox" data-check-all=".lesson-check">
-      <span>全选</span>
-    </label>
-    <span class="batch-hint" data-batch-hint data-batch-empty="勾选后可批量暂停、恢复或删除">勾选后可批量暂停、恢复或删除</span>
+    <span class="batch-hint" data-batch-hint data-batch-empty="每个阶段可单独全选；勾选后可批量暂停、恢复、换阶段或删除">每个阶段可单独全选；勾选后可批量暂停、恢复、换阶段或删除</span>
     <div class="batch-actions">
       <div class="btn-group">
         <button class="btn btn-sm" type="submit" form="batchForm" name="action" value="pause" data-need-selection>暂停</button>
         <button class="btn btn-sm" type="submit" form="batchForm" name="action" value="resume" data-need-selection>恢复</button>
         <button class="btn btn-sm" type="submit" form="batchForm" name="action" value="retry" data-need-selection>重试</button>
+      </div>
+      <div class="batch-move">
+        <select class="select select-xs" name="stage_id" form="batchForm" data-batch-stage aria-label="移动到阶段">
+          <option value="">移动到阶段…</option>
+          <option value="0">未分阶段</option>
+          {{range .Stages}}
+          <option value="{{.ID}}">{{.Title}}</option>
+          {{end}}
+        </select>
+        <button class="btn btn-sm" type="submit" form="batchForm" name="action" value="stage"
+                data-need-selection data-need-stage>移动</button>
       </div>
       <button class="btn btn-sm btn-danger" type="submit" form="batchForm" name="action" value="delete"
               data-need-selection
@@ -56,6 +63,7 @@
   {{range $i, $g := .Groups}}
   <section class="stage-card{{if not $g.IsStage}} stage-card-rest{{end}}"
            {{if $g.IsStage}}data-sortable{{end}}
+           data-check-scope
            data-upload-zone data-course-id="{{$.Course.ID}}" data-stage-id="{{$g.ID}}">
     <div class="stage-head">
       <div class="stage-title-wrap">
@@ -128,7 +136,10 @@ https://alist.example.com/d/课程/第01讲.mp4?sign=xxx
       <table class="table table-lessons">
         <thead>
           <tr>
-            <th style="width:38px"></th>
+            <th style="width:38px">
+              <input type="checkbox" class="checkbox" data-check-all=".lesson-check"
+                     aria-label="全选本阶段" title="全选本阶段">
+            </th>
             <th style="width:44px">#</th>
             <th>标题</th>
             <th style="width:112px">状态</th>

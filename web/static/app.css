@@ -646,10 +646,15 @@ h3 { font-size: 15px; }
   transition: border-color .18s ease, box-shadow .18s ease;
 }
 
-.batch-bar:has(.checkbox:checked) {
+/* 页内勾选（每个阶段各自的表头全选）也要让工具栏亮起来 */
+.batch-bar:has(.checkbox:checked),
+body:has(.lesson-check:checked) .batch-bar {
   border-color: color-mix(in srgb, var(--brand) 32%, var(--border));
   box-shadow: 0 6px 20px -14px var(--brand);
 }
+
+/* 阶段表头里的全选框 */
+.table thead th .checkbox { display: block; }
 
 .batch-all { display: flex; align-items: center; gap: 8px; }
 
@@ -669,6 +674,10 @@ h3 { font-size: 15px; }
 }
 
 .btn-group { display: flex; gap: 6px; }
+
+/* 批量换阶段：下拉 + 移动按钮 */
+.batch-move { display: flex; align-items: center; gap: 6px; }
+.batch-move .select { height: 30px; font-size: 13px; max-width: 168px; }
 
 /* 选中行 */
 .table tbody tr.is-selected { background: color-mix(in srgb, var(--brand) 6%, transparent); }
@@ -714,6 +723,8 @@ h3 { font-size: 15px; }
   .batch-actions { margin-left: 0; width: 100%; gap: 6px; }
   .batch-actions .btn-group { flex: 3; }
   .batch-actions .btn-group .btn { flex: 1; }
+  .batch-actions .batch-move { flex: 2; }
+  .batch-actions .batch-move .select { flex: 1; max-width: none; }
   .batch-actions > .btn { flex: 1; }
 }
 
