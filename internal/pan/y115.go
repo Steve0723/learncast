@@ -54,10 +54,17 @@ func (y *Y115) Test(ctx context.Context) error {
 	return err
 }
 
-func (y *Y115) List(ctx context.Context, dirID string) ([]Entry, error) {
+// List 接收 cid 链（形如 0/cid1/cid2），115 接口只认最后一段的 cid。
+func (y *Y115) List(ctx context.Context, pathChain string) ([]Entry, error) {
+	chain := strings.Trim(pathChain, "/")
+	if chain == "" {
+		chain = "0"
+	}
+	dirID := lastSegment(chain)
 	if dirID == "" {
 		dirID = "0"
 	}
+
 	api := fmt.Sprintf(
 		"https://webapi.115.com/files?aid=1&cid=%s&o=user_ptime&asc=0&offset=0&limit=200&show_dir=1",
 		url.QueryEscape(dirID),
@@ -95,14 +102,16 @@ func (y *Y115) List(ctx context.Context, dirID string) ([]Entry, error) {
 
 	out := make([]Entry, 0, len(payload.Data))
 	for _, f := range payload.Data {
+		isDir := f.IsDir == 1
 		id := f.FID
-		if f.IsDir == 1 {
+		if isDir {
 			id = f.CID
 		}
 		out = append(out, Entry{
 			ID:       id,
+			Path:     chain + "/" + id,
 			Name:     f.Name,
-			IsDir:    f.IsDir == 1,
+			IsDir:    isDir,
 			Size:     f.Size,
 			PickCode: f.PC,
 		})

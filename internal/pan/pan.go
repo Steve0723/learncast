@@ -9,11 +9,18 @@ import (
 
 // Entry 是网盘里的一个条目，目录或文件。
 type Entry struct {
-	ID       string // 夸克是 fid，115 是 cid/fid
+	ID       string // 夸克是 fid，115 是 cid/fid，OpenList 是绝对路径
 	Name     string
 	IsDir    bool
 	Size     int64
 	PickCode string // 115 下载必需
+
+	// Path 是「进入这个目录后应该使用的路径链」。
+	// 各家网盘的寻址方式不同，所以由 Provider 自己算好：
+	//   夸克   → fid 链，形如 0/fid1/fid2
+	//   OpenList → 绝对路径，形如 /教程/第1章
+	// 页面直接用它跳转，不再自己拼接。
+	Path string
 }
 
 // Provider 是各家网盘的最小适配接口。
@@ -67,4 +74,17 @@ func sortDirsFirst(list []Entry) {
 		}
 		return strings.ToLower(list[i].Name) < strings.ToLower(list[j].Name)
 	})
+}
+
+// lastSegment 取路径链的最后一段。
+// 夸克/115 的目录 ID 就在最后一段，OpenList 则直接用整条路径。
+func lastSegment(chain string) string {
+	chain = strings.Trim(chain, "/")
+	if chain == "" {
+		return ""
+	}
+	if i := strings.LastIndex(chain, "/"); i >= 0 {
+		return chain[i+1:]
+	}
+	return chain
 }

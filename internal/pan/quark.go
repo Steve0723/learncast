@@ -91,10 +91,17 @@ func (q *Quark) Test(ctx context.Context) error {
 	return err
 }
 
-func (q *Quark) List(ctx context.Context, dirID string) ([]Entry, error) {
+// List 接收的是 fid 链（形如 0/fid1/fid2），夸克接口只认最后一段的 fid。
+func (q *Quark) List(ctx context.Context, pathChain string) ([]Entry, error) {
+	chain := strings.Trim(pathChain, "/")
+	if chain == "" {
+		chain = "0"
+	}
+	dirID := lastSegment(chain)
 	if dirID == "" {
 		dirID = "0"
 	}
+
 	api := fmt.Sprintf(
 		"https://drive.quark.cn/1/clouddrive/file/sort?pr=ucpro&fr=pc&uc_param_str="+
 			"&pdir_fid=%s&_page=1&_size=200&_fetch_total=1&_sort=file_type:asc,updated_at:desc",
@@ -122,6 +129,7 @@ func (q *Quark) List(ctx context.Context, dirID string) ([]Entry, error) {
 	for _, f := range payload.List {
 		out = append(out, Entry{
 			ID:    f.Fid,
+			Path:  chain + "/" + f.Fid,
 			Name:  f.FileName,
 			IsDir: f.Dir,
 			Size:  f.Size,

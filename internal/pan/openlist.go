@@ -128,12 +128,21 @@ func (o *OpenList) Test(ctx context.Context) error {
 	return o.login(ctx)
 }
 
-func (o *OpenList) List(ctx context.Context, dirPath string) ([]Entry, error) {
+// List 接收绝对路径（形如 /教程/第1章）。
+//
+// 这里必须保证路径以 / 开头：OpenList 会把不带前导斜杠的路径当成
+// 相对路径去解析，找不到对应的挂载点就报 "storage not found"。
+func (o *OpenList) List(ctx context.Context, pathChain string) ([]Entry, error) {
 	if err := o.login(ctx); err != nil {
 		return nil, err
 	}
-	if strings.TrimSpace(dirPath) == "" {
+
+	dirPath := strings.TrimSpace(pathChain)
+	if dirPath == "" {
 		dirPath = "/"
+	}
+	if !strings.HasPrefix(dirPath, "/") {
+		dirPath = "/" + dirPath
 	}
 
 	data, err := o.post(ctx, "/api/fs/list", map[string]any{
@@ -160,8 +169,10 @@ func (o *OpenList) List(ctx context.Context, dirPath string) ([]Entry, error) {
 
 	out := make([]Entry, 0, len(payload.Content))
 	for _, f := range payload.Content {
+		full := path.Join(dirPath, f.Name)
 		out = append(out, Entry{
-			ID:    path.Join(dirPath, f.Name),
+			ID:    full,
+			Path:  full,
 			Name:  f.Name,
 			IsDir: f.IsDir,
 			Size:  f.Size,

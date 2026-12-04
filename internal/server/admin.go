@@ -386,7 +386,9 @@ func (s *Server) handleRetryLesson(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if lesson.VideoFile == "" {
-		if lesson.RemoteURL != "" {
+		// 网盘来源的任务不存 remote_url（只存 provider + 文件 ID，
+		// 直链在下载前现换），所以这两种情况都要能重新入队。
+		if lesson.RemoteURL != "" || lesson.SourceProvider != "" {
 			s.Store.RequeueDownload(id)
 			http.Redirect(w, r, "/admin/courses/"+itoa(lesson.CourseID)+"?msg="+urlMsg("已重新加入下载队列"), http.StatusSeeOther)
 			return

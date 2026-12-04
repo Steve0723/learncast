@@ -20,7 +20,7 @@
     {{end}}
   </div>
 
-  <details class="import-box" {{if not .HasCookie}}open{{end}}>
+  <details class="import-box" {{if or (not .HasCookie) .NeedConfig}}open{{end}}>
     <summary>
       <span class="import-title">{{if eq .Provider "openlist"}}OpenList 连接{{else}}{{.ProviderZh}} Cookie{{end}}</span>
       {{if .HasCookie}}
@@ -74,7 +74,16 @@
   </details>
 
   {{if .LoadError}}
-    <div class="notice notice-error" style="margin-top:16px">{{.LoadError}}</div>
+    <div class="notice notice-error" style="margin-top:16px">
+      <div>{{.LoadError}}</div>
+      <div style="margin-top:12px;display:flex;gap:8px;flex-wrap:wrap">
+        <a class="btn btn-sm" href="/admin/pan?provider={{.Provider}}{{if .CourseID}}&course={{.CourseID}}{{end}}">回到根目录</a>
+        {{if .PathChain}}
+          <a class="btn btn-sm btn-ghost" href="/admin/pan?provider={{.Provider}}&path={{.ParentPath}}{{if .CourseID}}&course={{.CourseID}}{{end}}">返回上一级</a>
+        {{end}}
+        <a class="btn btn-sm btn-ghost" href="/admin/pan?provider={{.Provider}}&path={{.PathChain}}{{if .CourseID}}&course={{.CourseID}}{{end}}">重试</a>
+      </div>
+    </div>
   {{end}}
 
   {{if and .HasCookie (not .LoadError)}}
@@ -114,7 +123,7 @@
         {{if .Entries}}
           {{range .Entries}}
             {{if .IsDir}}
-            <a class="pan-item" href="/admin/pan?provider={{$.Provider}}&path={{$.PathChain}}{{if $.PathChain}}/{{end}}{{.ID}}{{if $.CourseID}}&course={{$.CourseID}}{{end}}">
+            <a class="pan-item" href="/admin/pan?provider={{$.Provider}}&path={{.Path}}{{if $.CourseID}}&course={{$.CourseID}}{{end}}">
               <svg class="pan-icon dir" width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round">
                 <path d="M3 7a2 2 0 0 1 2-2h4l2 2.5h8a2 2 0 0 1 2 2V17a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/>
               </svg>

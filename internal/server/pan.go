@@ -46,7 +46,9 @@ func (s *Server) handlePanPage(w http.ResponseWriter, r *http.Request) {
 		} else {
 			ctx, cancel := context.WithTimeout(r.Context(), 25*time.Second)
 			defer cancel()
-			entries, err = provider.List(ctx, lastSegment(pathChain))
+			// 传完整的路径链，由各 Provider 自己决定怎么解析：
+			// 夸克取最后一段 fid，OpenList 直接用整条路径
+			entries, err = provider.List(ctx, pathChain)
 			if err != nil {
 				loadErr = err.Error()
 			}
@@ -55,12 +57,18 @@ func (s *Server) handlePanPage(w http.ResponseWriter, r *http.Request) {
 
 	courses, _ := s.Store.ListCourses()
 
+	// 凭证类错误才自动展开配置区，路径错误没必要打扰
+	needConfig := loadErr != "" && (strings.Contains(loadErr, "登录") ||
+		strings.Contains(loadErr, "密码") || strings.Contains(loadErr, "Cookie") ||
+		strings.Contains(loadErr, "凭证"))
+
 	s.render(w, r, "admin_pan.html", map[string]any{
 		"Title":      "网盘",
 		"Providers":  pan.Providers(),
 		"Provider":   providerKey,
 		"ProviderZh": providerLabel(providerKey),
 		"HasCookie":  hasCookie,
+		"NeedConfig": needConfig,
 		"CookieMask": maskCookie(cookie),
 		"OLUrl":      olURL,
 		"OLUser":     olUser,
@@ -326,26 +334,22 @@ func maskCookie(cookie string) string {
 	return cookie[:24] + "…（共 " + itoa(int64(len(cookie))) + " 字符）"
 }
 
-func lastSegment(path string) string {
-	path = strings.Trim(path, "/")
-	if path == "" {
+// parentPath 去掉路径链的最后一段，用于「返回上一级」。
+// 保留原有的前导斜杠：OpenList 需要 /教程/第1章 这样的绝对路径，
+// 夸克则是 0/fid1 这样的 fid 链，两者都不能随便裁剪开头。
+func parentPath(p string) string {
+	p = strings.TrimSuffix(p, "/")
+	if p == "" {
 		return ""
 	}
-	if i := strings.LastIndex(path, "/"); i >= 0 {
-		return path[i+1:]
+	i := strings.LastIndex(p, "/")
+	if i < 0 {
+		return "" // 只有一段，回根目录
 	}
-	return path
-}
-
-func parentPath(path string) string {
-	path = strings.Trim(path, "/")
-	if path == "" {
-		return ""
+	if i == 0 {
+		return "" // 形如 /教程，上一级就是根
 	}
-	if i := strings.LastIndex(path, "/"); i >= 0 {
-		return path[:i]
-	}
-	return ""
+	return p[:i]
 }
 
 func fileExt(name string) string {
