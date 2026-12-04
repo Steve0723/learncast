@@ -334,6 +334,34 @@ go build -trimpath -ldflags="-s -w" -o learncast .
 **转码失败**
 在后台该行下方会显示具体错误。常见原因是源文件损坏，或者视频编码过于冷门。可以先本地用播放器确认文件能正常播放。
 
+**从网盘导入报 403 / invalid signature**
+
+这是网盘 CDN 的防盗链校验，不是站点的问题。先看日志里的「实际请求」那一行：
+
+```
+[下载] 实际请求 https://openlist.example.com/d/115/教程/xxx.mp4
+```
+
+- 域名是你的 **OpenList** → 走代理模式，403 来自 OpenList 本身或它前面的反向代理
+- 域名是**网盘 CDN**（如 `cdnfhnfile.115cdn.net`）→ 302 直连模式
+
+如果是后者，且响应体提示 `invalid signature`，说明 OpenList 的「网页代理」没开。
+
+**原因**：115 这类网盘的 CDN 除了直链，还要求用地址里的 path 片段换取一个该 CDN 域名下的专属 Cookie，签名才算有效。这一步只有 OpenList 内部能完成，客户端算不出来，补什么 header 都没用。
+
+**解决**：OpenList 管理后台 → 存储 → 编辑 → 打开**「网页代理」**。开启后 OpenList 自己转发文件流，不再 302 跳转。
+
+注意别和 **「WebDAV 策略」**搞混，那是两个独立设置：
+
+| 设置 | 控制什么 |
+|---|---|
+| 网页代理 | HTTP 直链 `/d/` 是否由 OpenList 转发 |
+| WebDAV 策略 | WebDAV 协议（`/dav`）的行为，与 `/d/` 无关 |
+
+**从网盘导入报 storage not found**
+
+OpenList 找不到对应的挂载点。检查「OpenList 地址」是否只填了根地址（如 `https://openlist.example.com`），不要带挂载路径（如 `/115`）。填了之后从根目录开始浏览，点进挂载目录即可。
+
 **播放时拖动进度条卡住**
 本项目用 `http.ServeContent` 处理视频流，原生支持 HTTP Range（206 Partial Content），并强制 `-movflags +faststart` 把索引放到文件头部。这两点都保证拖动秒响应。如果你在前面套了 Nginx，注意别对视频开启 gzip。
 
@@ -342,7 +370,7 @@ go build -trimpath -ldflags="-s -w" -o learncast .
 
 ## 技术说明
 
-- **转码策略**：已经是 H.264 + AAC 的文件只做重封装（`-c copy`），几秒钟完成；其他格式才真正重编码（CRF 23，最长边限制 1920）。
+- **转码策略**：分三档。源文件已是 H.264+AAC 且索引在文件头部 → 直接接管，不复制不转码；编码兼容但索引在末尾 → 重封装（`-c copy`），几秒钟；其他格式 → 真正重编码（CRF 23，最长边限制 1920）。
 - **上传**：原始文件流直接写盘，不经过 multipart 解析、不读进内存，20GB 以内的文件都能稳定处理。
 - **进度记忆**：播放时每 5 秒同步一次，关闭页面时用 `sendBeacon` 兜底，下次进来自动续播。
 - **密码**：PBKDF2-HMAC-SHA256，12 万次迭代，每个账号独立盐值。
