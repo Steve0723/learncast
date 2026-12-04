@@ -10,6 +10,7 @@ import (
 	"path/filepath"
 	"runtime"
 	"strconv"
+	"strings"
 )
 
 type Info struct {
@@ -20,6 +21,8 @@ type Info struct {
 	Height     int
 	HasVideo   bool
 	HasAudio   bool
+	// ffprobe 的 format_name，形如 "mov,mp4,m4a,3gp,3g2,mj2"
+	FormatName string
 }
 
 type ffprobeOutput struct {
@@ -30,7 +33,8 @@ type ffprobeOutput struct {
 		Height    int    `json:"height"`
 	} `json:"streams"`
 	Format struct {
-		Duration string `json:"duration"`
+		Duration   string `json:"duration"`
+		FormatName string `json:"format_name"`
 	} `json:"format"`
 }
 
@@ -110,7 +114,7 @@ func Probe(path string) (*Info, error) {
 		return nil, fmt.Errorf("解析 ffprobe 输出失败: %w", err)
 	}
 
-	info := &Info{}
+	info := &Info{FormatName: raw.Format.FormatName}
 	if d, err := strconv.ParseFloat(raw.Format.Duration, 64); err == nil {
 		info.Duration = d
 	}
@@ -146,6 +150,12 @@ func (i *Info) NeedsEncode() bool {
 		return true
 	}
 	return false
+}
+
+// IsMP4 判断容器是否属于浏览器能直接播的 MP4/MOV 家族。
+// 光看扩展名不可靠 —— .mp4 里也可能装 H.265 或 AC3 音轨。
+func (i *Info) IsMP4() bool {
+	return strings.Contains(i.FormatName, "mp4") || strings.Contains(i.FormatName, "mov")
 }
 
 func truncate(s string, n int) string {

@@ -3,6 +3,7 @@ package transcode
 import (
 	"bytes"
 	"context"
+	"encoding/binary"
 	"fmt"
 	"log"
 	"os"
@@ -97,6 +98,13 @@ func (w *Worker) Process(ctx context.Context, lesson *store.Lesson) error {
 
 	outName := fmt.Sprintf("%d.mp4", lesson.ID)
 	outPath := filepath.Join(w.VideoDir, outName)
+
+	// 源文件本身就能直接播：H.264 + AAC、MP4 容器、索引还在文件头部。
+	// 这种情况不用碰它，直接改名接管，上传完立刻可看，也不多占一份磁盘。
+	if !info.NeedsEncode() && info.IsMP4() && isFaststart(src) {
+		return w.adoptAsIs(ctx, lesson, src, outName, outPath)
+	}
+
 	tmpOut := outPath + ".part"
 
 	w.Log.Printf("[转码] 开始 #%d %q 时长 %.0fs 编码 %s/%s",
@@ -183,6 +191,85 @@ func (w *Worker) makePoster(ctx context.Context, lessonID int64, videoPath strin
 		return ""
 	}
 	return name
+}
+
+// adoptAsIs 直接把源文件接管为可播放文件，不做任何复制或转码。
+// 只生成一张封面，然后标记完成。
+func (w *Worker) adoptAsIs(ctx context.Context, lesson *store.Lesson, src, outName, outPath string) error {
+	start := time.Now()
+
+	if err := os.Rename(src, outPath); err != nil {
+		return fmt.Errorf("重命名源文件失败: %w", err)
+	}
+
+	finalInfo, err := media.Probe(outPath)
+	if err != nil {
+		return err
+	}
+
+	var size int64
+	if st, err := os.Stat(outPath); err == nil {
+		size = st.Size()
+	}
+
+	poster := w.makePoster(ctx, lesson.ID, outPath, finalInfo.Duration)
+
+	if err := w.Store.MarkLessonReady(lesson.ID, outName, poster, finalInfo.Duration, size); err != nil {
+		return err
+	}
+
+	w.Log.Printf("[转码] #%d 源文件已可直接播放，跳过转码（%.1fs）",
+		lesson.ID, time.Since(start).Seconds())
+	return nil
+}
+
+// isFaststart 判断 MP4 的索引（moov）是否排在数据（mdat）之前。
+//
+// 只有索引在前，浏览器才能边下边播、拖进度条立刻响应；
+// 索引在末尾的话必须把整个文件下载完才能开始，而且每次 seek 都要重新拉。
+// 很多剪辑软件导出的 MP4 默认就是索引在末尾，这类文件必须重封装。
+func isFaststart(path string) bool {
+	f, err := os.Open(path)
+	if err != nil {
+		return false
+	}
+	defer f.Close()
+
+	var offset int64
+	seenMdat := false
+
+	// 顶层的 atom 一般不超过十几个，16 次足够找到 moov 或 mdat
+	for i := 0; i < 16; i++ {
+		var hdr [8]byte
+		if _, err := f.ReadAt(hdr[:], offset); err != nil {
+			break
+		}
+
+		size := int64(binary.BigEndian.Uint32(hdr[:4]))
+		atom := string(hdr[4:8])
+
+		switch atom {
+		case "moov":
+			// moov 出现在 mdat 之前，才是 faststart
+			return !seenMdat
+		case "mdat":
+			seenMdat = true
+		}
+
+		// size 为 1 表示真正的长度在随后的 8 字节里
+		if size == 1 {
+			var ext [8]byte
+			if _, err := f.ReadAt(ext[:], offset+8); err != nil {
+				break
+			}
+			size = int64(binary.BigEndian.Uint64(ext[:]))
+		}
+		if size < 8 {
+			break
+		}
+		offset += size
+	}
+	return false
 }
 
 func runFFmpeg(ctx context.Context, args ...string) error {
