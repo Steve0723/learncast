@@ -2,8 +2,8 @@
 {{template "head" .}}
 {{template "nav" .}}
 <main class="page">
-  <div class="empty" style="margin-top:40px">
-    <h3>{{.Code}}</h3>
+  <div class="empty empty-error">
+    <div class="error-code">{{.Code}}</div>
     <p>{{.Message}}</p>
     <a class="btn btn-primary" href="/">回到课程列表</a>
   </div>

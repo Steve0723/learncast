@@ -4,7 +4,7 @@
 <main class="page">
   <div class="page-head">
     <div>
-      <a href="/admin" style="font-size:13px;color:var(--text-dim)">← 返回课程列表</a>
+      <a class="back-link" href="/admin">← 返回课程列表</a>
       <h1 style="margin-top:8px">账号管理</h1>
       <p class="subtitle">给团队成员开通观看权限</p>
     </div>
@@ -12,8 +12,13 @@
 
   {{if .Message}}<div class="notice">{{.Message}}</div>{{end}}
 
-  <div class="panel" style="padding:20px;margin-bottom:24px">
-    <h2 style="margin-bottom:14px">新建账号</h2>
+  <div class="panel panel-pad" style="margin-bottom:24px">
+    <div class="panel-head">
+      <div>
+        <h2>新建账号</h2>
+        <p class="panel-sub">学员只能观看，管理员可以管理课程与账号</p>
+      </div>
+    </div>
     <form method="post" action="/admin/users">
       <div class="inline-form">
         <div style="flex:2;min-width:200px">
@@ -36,7 +41,7 @@
     </form>
   </div>
 
-  <div class="panel">
+  <div class="panel table-wrap">
     <table class="table">
       <thead>
         <tr>

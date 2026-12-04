@@ -349,64 +349,116 @@
     }
   }
 
-  /* ---------------- 删除确认 ---------------- */
+  /* ---------------- 勾选与表单提交 ---------------- */
+  // 统一的勾选契约：
+  //   主控框  <input type="checkbox" data-check-all="CSS选择器">（不带 name，避免被提交）
+  //   行勾选  被该选择器命中的 checkbox，最近的 tr / .pan-item 会加上 .is-selected
+  //   提示    [data-batch-hint]（空态文案取自 data-batch-empty）
+  function masters() {
+    return Array.prototype.slice.call(document.querySelectorAll('[data-check-all]'));
+  }
+
+  // 每次都实时查询，避免列表重渲染后拿到已脱离文档的旧节点
+  function boxesOf(master) {
+    var sel = master && master.dataset.checkAll;
+    return sel ? Array.prototype.slice.call(document.querySelectorAll(sel)) : [];
+  }
+
+  function selectedCount() {
+    var n = 0;
+    masters().forEach(function (m) {
+      boxesOf(m).forEach(function (b) { if (b.checked) n++; });
+    });
+    return n;
+  }
+
+  // 提示文案优先找同一工具栏里的那一个
+  function hintOf(master) {
+    var scope = master.closest('.batch-bar') || master.closest('.pan-toolbar');
+    var hint = scope && scope.querySelector('[data-batch-hint]');
+    return hint || document.querySelector('[data-batch-hint]');
+  }
+
+  function refreshGroup(master) {
+    var boxes = boxesOf(master);
+    var total = boxes.length;
+    var n = 0;
+
+    boxes.forEach(function (b) {
+      if (b.checked) n++;
+      var row = b.closest('tr') || b.closest('.pan-item');
+      if (row) row.classList.toggle('is-selected', b.checked);
+    });
+
+    master.checked = n > 0 && n === total;
+    master.indeterminate = n > 0 && n < total;
+
+    var wrap = master.closest('.check-field');
+    if (wrap) wrap.classList.toggle('is-on', n > 0);
+
+    var hint = hintOf(master);
+    if (hint) {
+      var empty = hint.dataset.batchEmpty || '勾选后可批量操作';
+      hint.textContent = n ? '已选中 ' + n + ' 个' : empty;
+      hint.classList.toggle('is-on', n > 0);
+    }
+
+    return n;
+  }
+
+  function refreshSelection() {
+    masters().forEach(refreshGroup);
+  }
+
+  // 主控框与行勾选都在 document 上委托：页面局部更新后依然有效
+  document.addEventListener('change', function (e) {
+    var t = e.target;
+    if (!t || t.type !== 'checkbox') return;
+
+    var list = masters();
+    if (!list.length) return;
+
+    var hit = false;
+    list.forEach(function (m) {
+      if (t === m) {
+        hit = true;
+        var next = m.checked;
+        boxesOf(m).forEach(function (b) { b.checked = next; });
+        return;
+      }
+      if (t.matches && t.matches(m.dataset.checkAll)) hit = true;
+    });
+
+    if (hit) refreshSelection();
+  });
+
+  // 提交前：data-need-selection 校验是否有勾选，data-confirm[-selection] 做二次确认（{n} 会替换为数量）
   document.addEventListener('submit', function (e) {
     var form = e.target;
-    if (form.dataset.confirm && !window.confirm(form.dataset.confirm)) {
+    var btn = e.submitter;
+    if (!btn) {
+      var active = document.activeElement;
+      if (active && active.tagName === 'BUTTON' && active.form === form) btn = active;
+    }
+
+    var needPick = form.hasAttribute('data-need-selection') ||
+      (btn && btn.hasAttribute('data-need-selection'));
+    var confirmText = (btn && btn.dataset.confirmSelection) || form.dataset.confirm || '';
+    if (!needPick && !confirmText) return;
+
+    var n = selectedCount();
+    if (needPick && !n) {
       e.preventDefault();
+      showToast('请先勾选要操作的项目');
+      return;
+    }
+    if (confirmText) {
+      confirmText = confirmText.replace(/\{n\}/g, String(n));
+      if (!window.confirm(confirmText)) e.preventDefault();
     }
   });
 
-  /* ---------------- 任务批量选择 ---------------- */
-  (function batchSelect() {
-    var all = document.querySelector('[data-check-all]');
-    if (!all) return;
-
-    var sel = all.dataset.checkAll;
-    var hint = document.querySelector('[data-batch-hint]');
-
-    function boxes() {
-      return Array.prototype.slice.call(document.querySelectorAll(sel));
-    }
-
-    function checkedCount() {
-      return boxes().filter(function (b) { return b.checked; }).length;
-    }
-
-    function update() {
-      var n = checkedCount();
-      var total = boxes().length;
-      if (hint) {
-        hint.textContent = n ? '已选中 ' + n + ' 个任务' : '选中后可以批量暂停或删除';
-      }
-      all.checked = n > 0 && n === total;
-    }
-
-    all.addEventListener('change', function () {
-      boxes().forEach(function (b) { b.checked = all.checked; });
-      update();
-    });
-
-    document.addEventListener('change', function (e) {
-      if (e.target.classList && e.target.classList.contains('lesson-check')) update();
-    });
-
-    // 供按钮的 onclick 调用
-    window.requireSelection = function () {
-      if (checkedCount() > 0) return true;
-      alert('请先勾选要操作的任务');
-      return false;
-    };
-
-    window.confirmBatchDelete = function () {
-      var n = checkedCount();
-      if (!n) {
-        alert('请先勾选要操作的任务');
-        return false;
-      }
-      return confirm('确定删除选中的 ' + n + ' 个任务？视频文件会一并删除。');
-    };
-  })();
+  refreshSelection();
 
   /* ---------------- 有任务在跑时自动刷新进度 ---------------- */
   // 只在小节管理页生效，并且用户正在输入或已勾选任务时不打断

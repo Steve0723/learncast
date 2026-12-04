@@ -15,7 +15,7 @@
 
   {{if .Message}}<div class="notice">{{.Message}}</div>{{end}}
 
-  <div style="display:flex;gap:10px;margin-bottom:24px;flex-wrap:wrap">
+  <div class="stat-strip">
     <span class="badge badge-ready">可播放 {{.Ready}}</span>
     <span class="badge badge-processing pulse">转码中 {{.Processing}}</span>
     <span class="badge badge-pending">排队中 {{.Pending}}</span>
@@ -24,8 +24,13 @@
     <span class="badge badge-failed">失败 {{.Failed}}</span>
   </div>
 
-  <div class="panel" style="padding:20px;margin-bottom:24px">
-    <h2 style="margin-bottom:14px">新建课程</h2>
+  <div class="panel panel-pad" style="margin-bottom:24px">
+    <div class="panel-head">
+      <div>
+        <h2>新建课程</h2>
+        <p class="panel-sub">建好课程后就能往里面拖视频了</p>
+      </div>
+    </div>
     <form method="post" action="/admin/courses">
       <div class="inline-form">
         <div style="flex:2;min-width:220px">
@@ -42,7 +47,7 @@
   </div>
 
   {{if .Courses}}
-  <div class="panel">
+  <div class="panel table-wrap">
     <table class="table">
       <thead>
         <tr>

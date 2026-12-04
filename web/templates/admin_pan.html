@@ -96,6 +96,11 @@
           <a href="/admin/pan?provider={{.Provider}}{{if .CourseID}}&course={{.CourseID}}{{end}}">根目录</a>
           {{if .PathChain}}<span class="sep">/</span><span>当前目录</span>{{end}}
         </div>
+        <label class="check-field">
+          <input type="checkbox" class="checkbox" data-check-all=".pan-check">
+          <span>全选</span>
+        </label>
+        <span class="batch-hint" data-batch-hint data-batch-empty="勾选视频后可加入下载队列">勾选视频后可加入下载队列</span>
         <div style="flex:1"></div>
         <select class="select" name="course_id" style="width:auto;min-width:180px">
           <option value="">选择目标课程…</option>
@@ -107,10 +112,10 @@
         <button class="btn" type="submit" formaction="/admin/pan/import-recursive"
                 onclick="return confirm('递归导入当前目录及其所有子目录里的视频（最多 300 个），确定继续？')"
                 title="不用逐个勾选，整个文件夹一次导入">导入本目录全部</button>
-        <button class="btn btn-primary" type="submit">加入下载队列</button>
+        <button class="btn btn-primary" type="submit" data-need-selection>加入下载队列</button>
       </div>
 
-      <div class="panel" style="margin-top:12px">
+      <div class="panel pan-list" style="margin-top:12px">
         {{if .PathChain}}
         <a class="pan-item pan-up" href="/admin/pan?provider={{.Provider}}&path={{.ParentPath}}{{if .CourseID}}&course={{.CourseID}}{{end}}">
           <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
@@ -131,7 +136,7 @@
             </a>
             {{else if isVideo .Name}}
             <label class="pan-item">
-              <input type="checkbox" name="file" value="{{.ID}}|{{.PickCode}}|{{.Name}}" class="pan-check">
+              <input type="checkbox" name="file" value="{{.ID}}|{{.PickCode}}|{{.Name}}" class="pan-check checkbox">
               <svg class="pan-icon file" width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round">
                 <path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8z"/>
                 <path d="M14 3v5h5"/>
@@ -162,25 +167,5 @@
     </form>
   {{end}}
 </main>
-
-<script>
-(function () {
-  var boxes = document.querySelectorAll('.pan-check');
-  if (!boxes.length) return;
-  // 在工具栏插一个全选
-  var bar = document.querySelector('.pan-toolbar');
-  if (!bar) return;
-  var label = document.createElement('label');
-  label.style.cssText = 'display:flex;align-items:center;gap:6px;font-size:13px;color:var(--text-dim);cursor:pointer';
-  var master = document.createElement('input');
-  master.type = 'checkbox';
-  label.appendChild(master);
-  label.appendChild(document.createTextNode('全选'));
-  bar.insertBefore(label, bar.querySelector('.select'));
-  master.addEventListener('change', function () {
-    boxes.forEach(function (b) { b.checked = master.checked; });
-  });
-})();
-</script>
 {{template "foot" .}}
 {{end}}

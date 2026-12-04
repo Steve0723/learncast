@@ -4,11 +4,11 @@
 <main class="page">
   <div class="page-head">
     <div>
-      <a href="/admin" style="font-size:13px;color:var(--text-dim)">← 返回课程列表</a>
+      <a class="back-link" href="/admin">← 返回课程列表</a>
       <h1 style="margin-top:8px">{{.Course.Title}}</h1>
       <p class="subtitle">{{.Course.LessonCount}} 个小节 · 总时长 {{fmtDuration .Course.TotalSec}}</p>
     </div>
-    <div style="display:flex;gap:8px;align-items:center">
+    <div class="head-actions">
       <input type="file" id="coverInput" accept="image/*" style="display:none">
       <button class="btn" type="button" id="coverBtn">设置封面</button>
       <a class="btn" href="/courses/{{.Course.ID}}" target="_blank">预览</a>
@@ -49,25 +49,25 @@ https://alist.example.com/d/课程/第01讲.mp4?sign=xxx
   </form>
 
   <div class="batch-bar">
-    <label class="batch-all">
-      <input type="checkbox" data-check-all=".lesson-check">
+    <label class="check-field batch-all">
+      <input type="checkbox" class="checkbox" data-check-all=".lesson-check">
       <span>全选</span>
     </label>
-    <span class="batch-hint" data-batch-hint>选中后可以批量暂停或删除</span>
+    <span class="batch-hint" data-batch-hint data-batch-empty="勾选后可批量暂停、恢复或删除">勾选后可批量暂停、恢复或删除</span>
     <div class="batch-actions">
-      <button class="btn btn-sm" type="submit" form="batchForm" name="action" value="pause"
-              onclick="return requireSelection()">暂停</button>
-      <button class="btn btn-sm" type="submit" form="batchForm" name="action" value="resume"
-              onclick="return requireSelection()">恢复</button>
-      <button class="btn btn-sm" type="submit" form="batchForm" name="action" value="retry"
-              onclick="return requireSelection()">重试</button>
+      <div class="btn-group">
+        <button class="btn btn-sm" type="submit" form="batchForm" name="action" value="pause" data-need-selection>暂停</button>
+        <button class="btn btn-sm" type="submit" form="batchForm" name="action" value="resume" data-need-selection>恢复</button>
+        <button class="btn btn-sm" type="submit" form="batchForm" name="action" value="retry" data-need-selection>重试</button>
+      </div>
       <button class="btn btn-sm btn-danger" type="submit" form="batchForm" name="action" value="delete"
-              onclick="return confirmBatchDelete()">删除</button>
+              data-need-selection
+              data-confirm-selection="确定删除选中的 {n} 个任务？视频文件会一并删除。">删除</button>
     </div>
   </div>
 
-  <div class="panel">
-    <table class="table">
+  <div class="panel table-wrap">
+    <table class="table table-lessons">
       <thead>
         <tr>
           <th style="width:38px"></th>
@@ -75,7 +75,7 @@ https://alist.example.com/d/课程/第01讲.mp4?sign=xxx
           <th>标题</th>
           <th style="width:112px">状态</th>
           <th style="width:78px">时长</th>
-          <th style="width:82px">大小</th>
+          <th style="width:96px">大小</th>
           <th style="width:210px;text-align:right">操作</th>
         </tr>
       </thead>
@@ -83,13 +83,13 @@ https://alist.example.com/d/课程/第01讲.mp4?sign=xxx
         {{range $i, $l := .Lessons}}
         <tr>
           <td>
-            <input type="checkbox" class="lesson-check" name="ids" value="{{$l.ID}}" form="batchForm">
+            <input type="checkbox" class="lesson-check checkbox" name="ids" value="{{$l.ID}}" form="batchForm">
           </td>
           <td class="num">{{add $i 1}}</td>
           <td>
-            <form method="post" action="/admin/lessons/{{$l.ID}}/rename" style="display:flex;gap:6px;align-items:center;max-width:400px">
-              <input class="input" name="title" value="{{$l.Title}}" style="height:30px;font-size:13px;padding:0 9px;min-width:0">
-              <button class="btn btn-sm btn-ghost" type="submit" title="保存标题" style="flex:none">保存</button>
+            <form method="post" action="/admin/lessons/{{$l.ID}}/rename" class="rename-form">
+              <input class="input input-sm" name="title" value="{{$l.Title}}">
+              <button class="btn btn-sm btn-ghost" type="submit" title="保存标题">保存</button>
             </form>
             {{if $l.SourceName}}<div class="cell-sub">{{$l.SourceName}}</div>{{end}}
             {{if eq $l.Status "failed"}}<div class="cell-sub" style="color:var(--danger)">{{$l.ErrMsg}}</div>{{end}}
@@ -110,32 +110,38 @@ https://alist.example.com/d/课程/第01讲.mp4?sign=xxx
           <td class="num">{{fmtSize $l.SizeBytes}}</td>
           <td>
             <div class="row-actions">
-              <form method="post" action="/admin/lessons/{{$l.ID}}/move?dir=up" style="margin:0">
-                <button class="btn btn-sm btn-ghost" type="submit" title="上移">↑</button>
+              <form method="post" action="/admin/lessons/{{$l.ID}}/move?dir=up">
+                <button class="icon-action" type="submit" title="上移" aria-label="上移">
+                  <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 19V5"/><path d="M5 12l7-7 7 7"/></svg>
+                </button>
               </form>
-              <form method="post" action="/admin/lessons/{{$l.ID}}/move?dir=down" style="margin:0">
-                <button class="btn btn-sm btn-ghost" type="submit" title="下移">↓</button>
+              <form method="post" action="/admin/lessons/{{$l.ID}}/move?dir=down">
+                <button class="icon-action" type="submit" title="下移" aria-label="下移">
+                  <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 5v14"/><path d="M19 12l-7 7-7-7"/></svg>
+                </button>
               </form>
               {{if eq $l.Status "paused"}}
-              <form method="post" action="/admin/lessons/batch" style="margin:0">
+              <form method="post" action="/admin/lessons/batch">
                 <input type="hidden" name="course_id" value="{{$.Course.ID}}">
                 <input type="hidden" name="ids" value="{{$l.ID}}">
                 <button class="btn btn-sm" type="submit" name="action" value="resume">恢复</button>
               </form>
               {{else if or (eq $l.Status "queued") (eq $l.Status "downloading") (eq $l.Status "pending")}}
-              <form method="post" action="/admin/lessons/batch" style="margin:0">
+              <form method="post" action="/admin/lessons/batch">
                 <input type="hidden" name="course_id" value="{{$.Course.ID}}">
                 <input type="hidden" name="ids" value="{{$l.ID}}">
                 <button class="btn btn-sm btn-ghost" type="submit" name="action" value="pause">暂停</button>
               </form>
               {{end}}
               {{if eq $l.Status "failed"}}
-              <form method="post" action="/admin/lessons/{{$l.ID}}/retry" style="margin:0">
+              <form method="post" action="/admin/lessons/{{$l.ID}}/retry">
                 <button class="btn btn-sm" type="submit">重试</button>
               </form>
               {{end}}
-              <form method="post" action="/admin/lessons/{{$l.ID}}/delete" data-confirm="确定删除「{{$l.Title}}」？视频文件会一并删除。" style="margin:0">
-                <button class="btn btn-sm btn-danger" type="submit">删除</button>
+              <form method="post" action="/admin/lessons/{{$l.ID}}/delete" data-confirm="确定删除「{{$l.Title}}」？视频文件会一并删除。">
+                <button class="icon-action icon-action-danger" type="submit" title="删除" aria-label="删除">
+                  <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 6h18"/><path d="M8 6V4h8v2"/><path d="M19 6l-1 14H6L5 6"/><path d="M10 11v6M14 11v6"/></svg>
+                </button>
               </form>
             </div>
           </td>

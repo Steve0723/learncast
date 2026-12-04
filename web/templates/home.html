@@ -33,13 +33,15 @@
         {{else}}
           <div class="card-cover-empty">暂无封面</div>
         {{end}}
+        <span class="card-play" aria-hidden="true"></span>
+        {{if gt .TotalSec 0.0}}<span class="card-tag">{{fmtDuration .TotalSec}}</span>{{end}}
       </div>
       <div class="card-body">
         <div class="card-title">{{.Title}}</div>
         <div class="card-meta">
           <span>{{.LessonCount}} 节</span>
-          {{if gt .TotalSec 0.0}}<span>{{fmtDuration .TotalSec}}</span>{{end}}
-          {{if gt .DoneCount 0}}<span>已完成 {{.DoneCount}} 节</span>{{end}}
+          {{if gt .DoneCount 0}}<span class="card-meta-done">已完成 {{.DoneCount}} 节</span>{{end}}
+          {{if gt .Pct 0}}<span class="card-meta-pct">{{.Pct}}%</span>{{end}}
         </div>
         {{if gt .LessonCount 0}}
         <div class="card-progress"><span style="width:{{.Pct}}%"></span></div>
