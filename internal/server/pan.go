@@ -3,6 +3,7 @@ package server
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"net/http"
 	"strings"
 	"time"
@@ -152,7 +153,10 @@ func (s *Server) handleSavePanCookie(w http.ResponseWriter, r *http.Request) {
 	http.Redirect(w, r, "/admin/pan?provider="+providerKey+"&msg="+urlMsg("连接成功，配置已保存"), http.StatusSeeOther)
 }
 
-// handlePanDownload 把勾选的文件加入下载队列。
+// handlePanDownload 把勾选的文件 / 文件夹加入下载队列。
+//
+// 勾选文件夹时会把该文件夹（含所有子目录）里的视频一起加入，
+// 相当于只针对这几个目录执行一次「导入本目录全部」。
 func (s *Server) handlePanDownload(w http.ResponseWriter, r *http.Request) {
 	if err := r.ParseForm(); err != nil {
 		s.renderError(w, r, http.StatusBadRequest, "参数错误")
@@ -172,9 +176,9 @@ func (s *Server) handlePanDownload(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	selected := r.Form["file"]
+	// 1) 勾选的单个文件
 	created := 0
-	for _, raw := range selected {
+	for _, raw := range r.Form["file"] {
 		// 格式：文件ID|pickcode|文件名
 		parts := strings.SplitN(raw, "|", 3)
 		if len(parts) < 3 {
@@ -193,17 +197,85 @@ func (s *Server) handlePanDownload(w http.ResponseWriter, r *http.Request) {
 		created++
 	}
 
-	msg := "没有选中文件"
-	if created > 0 {
+	// 2) 勾选的文件夹：递归展开里面的视频
+	dirs := r.Form["dir"]
+	if len(dirs) > 0 {
+		// 遍历多个目录可能比较慢，给足时间
+		ctx, cancel := context.WithTimeout(r.Context(), 120*time.Second)
+		n, err := s.importPanDirs(ctx, providerKey, int64(courseID), dirs)
+		cancel()
+		if err != nil && n == 0 {
+			msg := "文件夹导入失败：" + err.Error()
+			if errors.Is(err, pan.ErrNoCredential) {
+				msg = err.Error()
+			}
+			http.Redirect(w, r, "/admin/pan?provider="+providerKey+"&path="+pathChain+
+				"&course="+itoa(int64(courseID))+"&msg="+urlMsg(msg), http.StatusSeeOther)
+			return
+		}
+		created += n
+	}
+
+	var msg string
+	switch {
+	case created == 0 && len(dirs) > 0:
+		msg = "没有找到可导入的视频文件"
+	case created == 0:
+		msg = "没有选中文件"
+	case len(dirs) > 0:
+		msg = "已加入下载队列 " + itoa(int64(created)) + " 个（文件夹已递归展开）"
+		if created >= maxRecursiveFiles {
+			msg += "，已达单次上限 " + itoa(int64(maxRecursiveFiles)) + " 个"
+		}
+	default:
 		msg = "已加入下载队列 " + itoa(int64(created)) + " 个"
-		s.Log.Printf("[网盘] 课程 %d 新增 %d 个下载任务", courseID, created)
 	}
 
 	if created > 0 {
+		s.Log.Printf("[网盘] 课程 %d 新增 %d 个下载任务", courseID, created)
 		http.Redirect(w, r, "/admin/courses/"+itoa(int64(courseID))+"?msg="+urlMsg(msg), http.StatusSeeOther)
 		return
 	}
 	http.Redirect(w, r, "/admin/pan?provider="+providerKey+"&path="+pathChain+"&course="+itoa(int64(courseID))+"&msg="+urlMsg(msg), http.StatusSeeOther)
+}
+
+// importPanDirs 把若干目录递归展开成视频并加入队列，返回实际新建的数量。
+// 单个目录遍历失败不中断其余目录，只有全都没建成功时才把错误返回。
+func (s *Server) importPanDirs(ctx context.Context, providerKey string, courseID int64, dirs []string) (int, error) {
+	cookie, err := s.Store.PanCookie(providerKey)
+	if err != nil || cookie == "" {
+		return 0, pan.ErrNoCredential
+	}
+	provider, err := pan.New(providerKey, cookie)
+	if err != nil {
+		return 0, err
+	}
+
+	var files []pan.Entry
+	var listErr error
+	for _, dir := range dirs {
+		dir = strings.TrimSpace(dir)
+		if dir == "" || ctx.Err() != nil {
+			continue
+		}
+		if e := collectVideos(ctx, provider, dir, 0, &files); e != nil && listErr == nil {
+			listErr = e
+		}
+	}
+
+	created := 0
+	for _, f := range files {
+		title := strings.TrimSuffix(f.Name, fileExt(f.Name))
+		if _, err := s.Store.CreatePanLesson(courseID, title, providerKey, f.ID, f.PickCode); err != nil {
+			continue
+		}
+		created++
+	}
+
+	if created == 0 && listErr != nil {
+		return 0, listErr
+	}
+	return created, nil
 }
 
 // handlePanRecursiveImport 把当前目录（含所有子目录）里的视频一次性加入队列。

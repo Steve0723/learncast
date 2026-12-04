@@ -45,6 +45,8 @@ var (
 	ErrAuthExpired   = errors.New("Cookie 已失效，请重新从浏览器复制")
 	ErrLoginRejected = errors.New("登录凭证被拒绝")
 	ErrUnsupported   = errors.New("不支持的网盘")
+	// ErrNoCredential 表示还没配置这个网盘，需要先去页面上填 Cookie / 账号。
+	ErrNoCredential = errors.New("请先配置网盘")
 )
 
 // New 按名称创建 Provider。

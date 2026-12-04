@@ -869,6 +869,23 @@ h3 { font-size: 15px; }
 
 .pan-up { color: var(--text-dim); font-size: 13.5px; }
 
+/* 目录行：左边勾选框负责「整目录导入」，右边链接负责进入目录 */
+.pan-enter {
+  display: flex;
+  align-items: center;
+  gap: 11px;
+  flex: 1;
+  min-width: 0;
+}
+
+.pan-dir .pan-name { font-weight: 500; }
+
+.pan-tag-dir {
+  color: var(--brand);
+  background: var(--brand-soft);
+  border-color: transparent;
+}
+
 /* 非视频文件：灰显、不可选，提示会被自动忽略 */
 .pan-skip {
   opacity: .45;

@@ -100,7 +100,7 @@
           <input type="checkbox" class="checkbox" data-check-all=".pan-check">
           <span>全选</span>
         </label>
-        <span class="batch-hint" data-batch-hint data-batch-empty="勾选视频后可加入下载队列">勾选视频后可加入下载队列</span>
+        <span class="batch-hint" data-batch-hint data-batch-empty="勾选视频或文件夹后可加入下载队列">勾选视频或文件夹后可加入下载队列</span>
         <div style="flex:1"></div>
         <select class="select" name="course_id" style="width:auto;min-width:180px">
           <option value="">选择目标课程…</option>
@@ -128,12 +128,17 @@
         {{if .Entries}}
           {{range .Entries}}
             {{if .IsDir}}
-            <a class="pan-item" href="/admin/pan?provider={{$.Provider}}&path={{.Path}}{{if $.CourseID}}&course={{$.CourseID}}{{end}}">
-              <svg class="pan-icon dir" width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round">
-                <path d="M3 7a2 2 0 0 1 2-2h4l2 2.5h8a2 2 0 0 1 2 2V17a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/>
-              </svg>
-              <span class="pan-name">{{.Name}}</span>
-            </a>
+            <div class="pan-item pan-dir">
+              <input type="checkbox" name="dir" value="{{.Path}}" class="pan-check checkbox"
+                     title="勾选后会把整个文件夹（含子目录）里的视频一起导入">
+              <a class="pan-enter" href="/admin/pan?provider={{$.Provider}}&path={{.Path}}{{if $.CourseID}}&course={{$.CourseID}}{{end}}">
+                <svg class="pan-icon dir" width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round">
+                  <path d="M3 7a2 2 0 0 1 2-2h4l2 2.5h8a2 2 0 0 1 2 2V17a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/>
+                </svg>
+                <span class="pan-name">{{.Name}}</span>
+                <span class="pan-tag pan-tag-dir">整目录</span>
+              </a>
+            </div>
             {{else if isVideo .Name}}
             <label class="pan-item">
               <input type="checkbox" name="file" value="{{.ID}}|{{.PickCode}}|{{.Name}}" class="pan-check checkbox">
